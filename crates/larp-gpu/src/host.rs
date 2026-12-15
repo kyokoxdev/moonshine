@@ -816,6 +816,25 @@ pub(crate) fn finished() -> u64 {
     FINISHED.load(Ordering::Acquire)
 }
 
+/// Waits until submission `target` has finished, for at most `longest`;
+/// whether it had. Woken by landings ([`late`]) and looking again every
+/// two milliseconds for submissions finished another way.
+pub(crate) fn wait_finished(target: u64, longest: std::time::Duration) -> bool {
+    let until = std::time::Instant::now() + longest;
+    let mut l = line();
+    while FINISHED.load(Ordering::Acquire) < target {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        l = LINE_LANDED
+            .wait_timeout(l, left.min(std::time::Duration::from_millis(2)))
+            .unwrap_or_else(|e| e.into_inner())
+            .0;
+    }
+    true
+}
+
 /// The number of the last submission started.
 pub(crate) fn started() -> u64 {
     STARTED.load(Ordering::Acquire)
@@ -16033,6 +16052,7 @@ impl Meter {
             self.intervals_line();
             crate::submitahead::line(frames);
             crate::reflex::line();
+            crate::frame::ahead_line();
             #[cfg(feature = "diagnostics")]
             crate::descriptor::makings_line();
             #[cfg(feature = "diagnostics")]
@@ -16211,6 +16231,9 @@ impl Host {
         frame: u64,
     ) -> Option<bool> {
         let _zone = larp_tracy::zone!("present: copy and Present");
+        // The title's work for this frame is on the queue ([`crate::frame`]'s
+        // limit on frames ahead waits for it).
+        crate::frame::presented(started());
         let texture = &shown.texture;
         // SAFETY: a live resource.
         let desc = unsafe { texture.GetDesc() };

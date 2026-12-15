@@ -218,6 +218,7 @@ Optional environment variables for troubleshooting are listed below. Restart the
 | `LARP_THIN_PRIORITY=normal` | Restore the previous translator thread priority and Windows power policy. |
 | `LARP_BG_ECORES=0` | Disable background efficiency-core placement on hybrid CPUs. |
 | `LARP_FG_AUTO_CAP=0` | Turn off the automatic frame cap that holds a steady base rate while frame generation runs. `1` uses it without frame generation too. |
+| `LARP_FRAMES_AHEAD=1` | How many frames the title may build ahead of the one the card is still drawing (default 1; 2 or 3 allow more; `0` turns the limit off). A shallower queue sends frames to the screen more evenly, which frame generation needs. |
 | `LARP_ADAPTIVE_MIP_LIMITS=1` | Experimental. Allow up to four times as many texture requests per frame after two slow frames. Keeps the game's page budget and returns to normal under RAM or VRAM pressure. Off by default. |
 | `LARP_IN_WORLD_PIPELINE_WORKERS=2` | Limit pipeline workers after startup to two, capped by the startup worker count. |
 | `LARP_LAZY_PIPELINES=1` | Skip replay of the full pipeline list. Compute, bake, cull and previously used graphics pipelines still load at startup. Leave Lazy Pipeline Compilation off for the smoothest first visit to a scene. |

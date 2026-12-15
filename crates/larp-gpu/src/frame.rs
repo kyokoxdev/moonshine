@@ -16,7 +16,10 @@ use std::time::{Duration, Instant};
 
 use crate::object::{HRESULT, S_FALSE, S_OK, This};
 
+mod ahead;
 mod autocap;
+
+pub(crate) use ahead::{line as ahead_line, presented};
 pub mod mip_limits;
 
 /// What a wait returns when its time is up first.
@@ -269,6 +272,11 @@ pub(crate) extern "system" fn wait(
     larp_tracy::title_thread_name("title: waits for frame events");
     let _zones = crate::submitzones::enter(crate::submitzones::Place::FrameWait);
     let origin = kind == ORIGIN;
+    // Before the clock: the card catches up to within the frames allowed
+    // ahead (`ahead`), and the clock's absolute tick takes up the rest.
+    if origin && Duration::from_millis(u64::from(timeout_ms)) >= clock_interval() {
+        ahead::before_frame();
+    }
     let (mut tick, mut wait) = next_tick(kind);
     let limit = Duration::from_millis(u64::from(timeout_ms));
     // A poll: its time is up before the clock's next tick can come.
