@@ -180,9 +180,45 @@ struct Look {
     figures: Option<Figures>,
     heaps: u64,
     placed: u64,
+    /// The PC's memory shared with a discrete card was in its last
+    /// twentieth at this look ([`shared_tight`]).
+    shared_tight: bool,
 }
 
-static LOOK: Mutex<Look> = Mutex::new(Look { frame: 0, at: None, figures: None, heaps: 0, placed: 0 });
+static LOOK: Mutex<Look> =
+    Mutex::new(Look { frame: 0, at: None, figures: None, heaps: 0, placed: 0, shared_tight: false });
+
+/// Ported from ExzoTikStyle's LarpCity #6911. A discrete card past its own
+/// memory spills into the PC's memory shared with it, which the system
+/// reports as a second segment. Its last twentieth is kept for the uploads
+/// that must go there.
+const SHARED_MARGIN_DIVISOR: u64 = 20;
+
+/// Whether the shared segment of a discrete card is in its last twentieth.
+/// An integrated card reports the same RAM in both segments, so it gives
+/// no second signal; nor does a card whose kind is not known.
+fn shared_tight(discrete: bool, [budget, used]: [u64; 2]) -> bool {
+    discrete && budget != 0 && used >= budget - budget / SHARED_MARGIN_DIVISOR
+}
+
+/// The card's own use from which a card spilling into shared memory
+/// counts as pressed: three quarters of the budget. Under it the shared
+/// segment fills with ordinary uploads, not with what the card moved out.
+fn spill_line(f: Figures) -> u64 {
+    f.budget - f.budget / 4
+}
+
+/// The card spills: shared memory tight and its own use past [`spill_line`].
+fn spilling(f: Figures, shared_tight: bool) -> bool {
+    shared_tight && f.budget != 0 && f.used >= spill_line(f)
+}
+
+/// [`Figures::pressure_floor`], with a spilling card counted as one past
+/// its target: the streaming pressure rises as it does there.
+fn card_floor(f: Figures, shared_tight: bool) -> u32 {
+    let floor = f.pressure_floor();
+    if spilling(f, shared_tight) { floor.max(CARD_OVER_MOST) } else { floor }
+}
 
 /// The figures of this frame and the streamed textures' heaps' bytes at the
 /// look that gave them; the system is asked at the first call of a frame
@@ -198,7 +234,11 @@ fn refresh_look(l: &mut Look) {
     if l.at.is_some_and(|at| l.frame == frame && at.elapsed() < HELD) {
         return;
     }
-    l.figures = fresh_figures();
+    let sample = fresh_sample();
+    l.figures = sample.map(|(f, _)| f);
+    l.shared_tight = sample.is_some_and(|(_, shared)| {
+        shared_tight(crate::host::host().is_some_and(|h| h.integrated() == Some(false)), shared)
+    });
     l.heaps = crate::texheap::bytes().map_or(0, |[heaps, _]| heaps);
     l.placed = 0;
     (l.frame, l.at) = (frame, Some(Instant::now()));
@@ -210,12 +250,23 @@ fn refresh_look(l: &mut Look) {
 
 /// Sample after a large allocation without resetting this frame's placement accounting.
 pub(crate) fn fresh_figures() -> Option<Figures> {
+    fresh_sample().map(|(f, _)| f)
+}
+
+/// The card's figures and the shared segment's budget and use.
+fn fresh_sample() -> Option<(Figures, [u64; 2])> {
     let asked = ASKED.load(Relaxed);
-    crate::host::host().and_then(|h| h.video_memory()).map(|[system, used, ..]| Figures {
-        budget: if asked == 0 { system } else { system.min(asked) },
-        system,
-        used,
+    crate::host::host().and_then(|h| h.video_memory()).map(|[system, used, shared_budget, shared_used]| {
+        let f = Figures { budget: if asked == 0 { system } else { system.min(asked) }, system, used };
+        (f, [shared_budget, shared_used])
     })
+}
+
+/// Whether the card spills into the PC's memory this frame ([`spilling`]).
+pub(crate) fn spilling_now() -> bool {
+    let mut l = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    refresh_look(&mut l);
+    l.figures.is_some_and(|f| spilling(f, l.shared_tight))
 }
 
 /// The card's memory as the layer goes by it this frame; `None`: the
@@ -476,7 +527,11 @@ pub(crate) fn pressure_tick(frame: u64) {
     if last == frame || PRESSURE_FRAME.compare_exchange(last, frame, Relaxed, Relaxed).is_err() {
         return;
     }
-    let card = figures();
+    let (card, shared_tight) = {
+        let mut l = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        refresh_look(&mut l);
+        (l.figures, l.shared_tight)
+    };
     // Only this function accesses PRESSURE, always by try_lock. Serialize
     // the sample and elastic step so two ticks cannot consume the same event.
     let Ok(mut g) = PRESSURE.try_lock() else { return };
@@ -485,7 +540,7 @@ pub(crate) fn pressure_tick(frame: u64) {
     let delta = seen.sample(budget_total, space_total);
     let refused = delta.budget.saturating_add(delta.space);
     let next_budget = card.and_then(|f| crate::pager::elastic_tick(f.used, texture_heap_room(), f.target(), delta.budget));
-    let card_floor = card.as_ref().map_or(0, Figures::pressure_floor);
+    let card_floor = card.map_or(0, |f| card_floor(f, shared_tight));
     let pool_milli = if budget == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(budget)) as u64 };
     let shortage = shortage(refused, delta.space, budget, next_budget);
     if let Some(level) = p.step(Sample { refused: shortage, pool_milli, card_floor }) {
@@ -497,6 +552,7 @@ pub(crate) fn pressure_tick(frame: u64) {
             refused,
             shortage,
             card_over = card_floor != 0,
+            spilling = card.is_some_and(|f| spilling(f, shared_tight)),
             card_over_budget = card_floor == MOST_PRESSURE,
             "streaming pressure: far streamed textures thinned to level {level} of {MOST_PRESSURE} (0: as the title \
              chooses); the nearest keep their detail longest"
@@ -522,6 +578,32 @@ fn texture_heap_room() -> u64 {
 /// Frames between two [`summary`] lines (about half a minute at 30).
 const SUMMARY_FRAMES: u64 = 900;
 
+// Adapted from readmet3xt-lab/Beer-by-Foxhound 8605958 (GPL-3.0-or-later).
+// Sample only for the periodic summary. Missing counters must not look like
+// zero headroom when a query is unsupported.
+#[cfg(windows)]
+fn host_memory_mb() -> [Option<u64>; 4] {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+    let mut process = PROCESS_MEMORY_COUNTERS {
+        cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    let mut system = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: our current process and two writable structures of the declared sizes.
+    let process_ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut process, process.cb) } != 0;
+    // SAFETY: dwLength names the size of the provided output structure.
+    let system_ok = unsafe { GlobalMemoryStatusEx(&mut system) } != 0;
+    [
+        process_ok.then_some(process.WorkingSetSize as u64 >> 20),
+        process_ok.then_some(process.PagefileUsage as u64 >> 20),
+        system_ok.then_some(system.ullAvailPhys >> 20),
+        system_ok.then_some(system.ullAvailPageFile >> 20),
+    ]
+}
+
 /// The card's memory in one line, in every build: the use against the
 /// budget and target, the streamed textures' heaps and what they hold, the
 /// compaction (`crate::mips` `compact`), the pool and the pressure. The
@@ -541,8 +623,16 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         .collect::<Vec<_>>()
         .join(", ");
     let free = mb(a.free[crate::hostmem::Place::Card as usize]);
+    #[cfg(windows)]
+    let [ram_mb, committed_mb, pc_ram_free_mb, pc_commit_free_mb] = host_memory_mb();
+    #[cfg(not(windows))]
+    let [ram_mb, committed_mb, pc_ram_free_mb, pc_commit_free_mb] = [None::<u64>; 4];
     tracing::info!(
         pools = %pools,
+        ram_mb,
+        committed_mb,
+        pc_ram_free_mb,
+        pc_commit_free_mb,
         free_in_layer_heaps_mb = free,
         card_mb = mb(f.used),
         budget_mb = mb(f.budget),
@@ -616,15 +706,23 @@ pub(crate) fn may_place(bytes: u64) -> bool {
     let mut look = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     refresh_look(&mut look);
     let Some(f) = look.figures else { return true };
-    if bytes > placement_room_since(f, look.placed, upscaler_on()) {
+    if bytes > placement_room_since(f, look.placed, upscaler_on(), look.shared_tight) {
         return false;
     }
     look.placed += bytes;
     true
 }
 
-fn placement_room_since(f: Figures, placed: u64, upscaler: bool) -> u64 {
-    placement_cap(f.budget, upscaler).saturating_sub(f.used.saturating_add(placed))
+fn placement_room_since(f: Figures, placed: u64, upscaler: bool, shared_tight: bool) -> u64 {
+    let used = f.used.saturating_add(placed);
+    let mut cap = placement_cap(f.budget, upscaler);
+    // LarpCity #6911: with shared memory tight, a copy refused here goes to
+    // that segment too. Let one start under three quarters of the budget
+    // (within the usual cap); past it, place no more on the card.
+    if shared_tight && f.budget != 0 && used >= spill_line(f) {
+        cap = cap.min(spill_line(f));
+    }
+    cap.saturating_sub(used)
 }
 
 /// What the copies leave on a card under [`SHARE_UNDER`] for Ray
@@ -666,7 +764,7 @@ pub(crate) fn compaction_threshold_for(f: Figures, upscaler: bool) -> u64 {
 fn placement_room() -> u64 {
     let mut look = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     refresh_look(&mut look);
-    look.figures.map_or(0, |f| placement_room_since(f, look.placed, upscaler_on()))
+    look.figures.map_or(0, |f| placement_room_since(f, look.placed, upscaler_on(), look.shared_tight))
 }
 
 /// Whether the host copies of the title's alias pool share memory as the
@@ -797,6 +895,50 @@ mod tests {
     const EIGHT_GB_BUDGET: u64 = 71 * GIB / 10;
 
     #[test]
+    fn shared_tight_needs_a_discrete_card_in_its_last_twentieth() {
+        let budget = 16 * GIB;
+        let edge = budget - budget / SHARED_MARGIN_DIVISOR;
+        assert!(!shared_tight(true, [budget, edge - 1]));
+        assert!(shared_tight(true, [budget, edge]));
+        assert!(!shared_tight(false, [budget, budget]));
+        assert!(!shared_tight(true, [0, 1]));
+    }
+
+    #[test]
+    fn spilling_card_counts_as_over_target_from_three_quarters() {
+        let f = Figures { budget: 4 * GIB, system: 4 * GIB, used: 3 * GIB - 1 };
+        assert!(!spilling(f, true));
+        assert_eq!(card_floor(f, true), 0);
+        let f = Figures { used: 3 * GIB, ..f };
+        assert!(spilling(f, true));
+        assert!(!spilling(f, false));
+        assert_eq!(card_floor(f, true), CARD_OVER_MOST);
+        assert_eq!(card_floor(f, false), 0);
+        let over = Figures { used: 4 * GIB + 1, ..f };
+        assert_eq!(card_floor(over, true), MOST_PRESSURE);
+    }
+
+    #[test]
+    fn spilling_card_places_nothing_past_three_quarters() {
+        let f = Figures { budget: 4 * GIB, system: 4 * GIB, used: 3 * GIB };
+        assert_eq!(placement_room_since(f, 0, false, true), 0);
+        assert!(placement_room_since(f, 0, false, false) > 0);
+        let under = Figures { used: 2 * GIB, ..f };
+        assert_eq!(placement_room_since(under, 0, false, true), placement_room_since(under, 0, false, false));
+        assert_eq!(placement_room_since(under, GIB, false, true), 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn summary_samples_process_and_system_memory() {
+        let [ram, committed, ram_free, commit_free] = host_memory_mb();
+        assert!(ram.is_some_and(|mb| mb > 0));
+        assert!(committed.is_some());
+        assert!(ram_free.is_some());
+        assert!(commit_free.is_some());
+    }
+
+    #[test]
     fn budget_window_pairs_each_use_with_its_effective_budget_and_resets_after_reporting() {
         let mut window = BudgetWindow::EMPTY;
         let f = Figures { budget: 7 * GIB, system: 8 * GIB, used: 7 * GIB - (16 << 20) };
@@ -835,12 +977,12 @@ mod tests {
         assert_eq!(plain, EIGHT_GB_BUDGET / 10 * 8, "with neither on, as before");
         assert_eq!(plain - upscaled, UPSCALER_ROOM);
         let f = Figures { budget: EIGHT_GB_BUDGET, system: EIGHT_GB_BUDGET, used: 4 * GIB };
-        assert_eq!(placement_room_since(f, 0, true), upscaled - 4 * GIB);
-        assert_eq!(placement_room_since(f, 0, false), plain - 4 * GIB);
+        assert_eq!(placement_room_since(f, 0, true, false), upscaled - 4 * GIB);
+        assert_eq!(placement_room_since(f, 0, false, false), plain - 4 * GIB);
         // A placement that fits under four fifths but eats the upscaler's room is refused.
         let f = Figures { used: upscaled, ..f };
-        assert_eq!(placement_room_since(f, 0, true), 0);
-        assert!(placement_room_since(f, 0, false) >= UPSCALER_ROOM);
+        assert_eq!(placement_room_since(f, 0, true, false), 0);
+        assert!(placement_room_since(f, 0, false, false) >= UPSCALER_ROOM);
     }
 
     #[test]
