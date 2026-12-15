@@ -1033,25 +1033,78 @@ fn rt_off_barrier(hash: &str) -> bool {
         && std::env::var("LARP_RT_OFF_BARRIER").map_or(true, |v| v.trim() != "0")
 }
 
-/// The groups of [`rt_off_skip`] that are on: `LARP_RT_OFF_SKIP`, a list of
-/// `probes`, `cache` and `distant` (unset: `probes,cache`; `0` or `none`: none).
-/// Each group on or off is said once.
-fn rt_off_groups() -> [bool; 3] {
-    static SET: std::sync::OnceLock<[bool; 3]> = std::sync::OnceLock::new();
-    *SET.get_or_init(|| {
-        let set = std::env::var("LARP_RT_OFF_SKIP").unwrap_or_else(|_| "probes,cache".to_owned());
-        let has = |name: &str| set.split(',').any(|t| t.trim().eq_ignore_ascii_case(name));
-        let groups = [has("probes"), has("cache"), has("distant")];
+/// What [`rt_off_skip`] leaves out: `LARP_RT_OFF_SKIP`, a list of groups
+/// and program hashes (unset: `probes,cache`; `0` or `none`: nothing).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct OffSkip {
+    /// By [`OFF_GROUPS`].
+    groups: [bool; OFF_GROUPS.len()],
+    /// Programs named by their 16 hex digits, lower case: any compute
+    /// program the card times line (`LARP_CARD_TIMES`) shows, to try
+    /// without it while ray tracing is off.
+    hashes: Vec<String>,
+}
+
+/// The groups' names, in [`OffSkip::groups`] order. The first two are on
+/// when the list is unset; the others only when listed.
+const OFF_GROUPS: [&str; 6] = ["probes", "cache", "distant", "screen", "reflect", "shadows"];
+
+fn off_skip_set(value: Option<&str>) -> OffSkip {
+    let set = value.unwrap_or("probes,cache");
+    let mut skip = OffSkip::default();
+    for token in set.split(',').map(str::trim) {
+        if let Some(i) = OFF_GROUPS.iter().position(|g| token.eq_ignore_ascii_case(g)) {
+            skip.groups[i] = true;
+        } else if token.len() == 16 && token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let hash = token.to_ascii_lowercase();
+            if !skip.hashes.contains(&hash) {
+                skip.hashes.push(hash);
+            }
+        }
+    }
+    skip
+}
+
+/// [`OffSkip`] as set for the run. Each group on or off is said once.
+fn rt_off_groups() -> &'static OffSkip {
+    static SET: std::sync::OnceLock<OffSkip> = std::sync::OnceLock::new();
+    SET.get_or_init(|| {
+        let skip = off_skip_set(std::env::var("LARP_RT_OFF_SKIP").ok().as_deref());
         if crate::rt::off() {
+            let on: Vec<&str> = OFF_GROUPS.iter().zip(skip.groups).filter(|(_, on)| *on).map(|(g, _)| *g).collect();
             tracing::info!(
-                probes = groups[0],
-                cache = groups[1],
-                distant = groups[2],
-                "host ray tracing off: programs whose rays can only miss are not dispatched (LARP_RT_OFF_SKIP=probes,cache[,distant]; 0: all run)"
+                groups = %on.join(","),
+                programs = %skip.hashes.join(","),
+                "host ray tracing off: programs whose rays can only miss are not dispatched (LARP_RT_OFF_SKIP: probes, cache, distant, screen, reflect, shadows or program hashes; 0: all run)"
             );
         }
-        groups
+        skip
     })
+}
+
+/// The [`OFF_GROUPS`] index of compute program `hash`, if it is in one.
+fn off_group(hash: &str) -> Option<usize> {
+    Some(match hash {
+        // indirect_light_probes:CS_Primary_RegisterAllocationRequests, _UpdateVirtualTable
+        "14264103296aa43a" | "715da27a0501263f" => 0,
+        // indirect_light_probes:CS_IrradianceCache_RegisterAllocationRequests,
+        // _UpdateVirtualTable, _GatherVBuffer_WithFar, _ShadowTrace_WithFar, _Shade
+        "e07a678d3f79d4cd" | "5ff1c28eb25904c0" | "b58eb3ca6ee46427" | "f607780aa8e502d0" | "a53a7977fe762268" => 1,
+        // CS_RTDistantShadowTrace32_Tiled, its LeakPlug and both TemporalUpsample4X32_Tiled
+        "a1b20bc47e3c9597" | "17829ac71aab4e8d" | "e8c962358d862e3f" | "afeea48bbb9913ad" => 2,
+        // CS_ScreenProbes_TraceRays_RayBinning_BVH_Mixed_ShaderBinning_WithFar
+        "f22a76fcb967ee59" => 3,
+        // CS_RaytraceVBuffer_RayBinning_ShaderBinning_Mixed_WithFar, CS_GatherAlphaVBuffer_WithFar
+        "6d7fe7745ab9c6d8" | "36f04a4ed0ad1d9b" => 4,
+        // CS_RaytraceShadows_Mixed, CS_TraceShadowRays_Checkerboard, CS_LaserLightShadowRaytracing
+        "0873f80dd84a3c5c" | "559d9f0184e15fe3" | "32ed072b9f845048" => 5,
+        _ => return None,
+    })
+}
+
+/// Whether compute program `hash` is skipped by `skip` (ray tracing off).
+fn off_skipped(skip: &OffSkip, hash: &str) -> bool {
+    off_group(hash).is_some_and(|g| skip.groups[g]) || skip.hashes.iter().any(|h| h == hash)
 }
 
 /// Whether compute program `hash` is not dispatched with host ray tracing
@@ -1068,21 +1121,20 @@ fn rt_off_groups() -> [bool; 3] {
 ///   the memory held (zeros, or another pass's data) reads as shadow past the
 ///   sun's cascades, still or moving with the view. Run, they write it lit,
 ///   for a little card time.
+/// - `screen`, `reflect`, `shadows` (only when listed, to try): the screen
+///   probes' ray trace, the reflections' traces at half size, and the
+///   ray-traced sun, checkerboard and laser shadows. Every one of their rays
+///   misses against the empty structure, and the stand-in (`crate::ambient`)
+///   does not read what they write. Skipped, what they write is not written:
+///   the programs after them read the frame before's (or the memory's) in
+///   its place, which may show as stale light, reflections or shadow, as
+///   `distant` did.
+/// - a program's hash: any compute program, to try one from the card times.
 fn rt_off_skip(hash: &str) -> bool {
     if !crate::rt::off() {
         return false;
     }
-    let group = match hash {
-        // indirect_light_probes:CS_Primary_RegisterAllocationRequests, _UpdateVirtualTable
-        "14264103296aa43a" | "715da27a0501263f" => 0,
-        // indirect_light_probes:CS_IrradianceCache_RegisterAllocationRequests,
-        // _UpdateVirtualTable, _GatherVBuffer_WithFar, _ShadowTrace_WithFar, _Shade
-        "e07a678d3f79d4cd" | "5ff1c28eb25904c0" | "b58eb3ca6ee46427" | "f607780aa8e502d0" | "a53a7977fe762268" => 1,
-        // CS_RTDistantShadowTrace32_Tiled, its LeakPlug and both TemporalUpsample4X32_Tiled
-        "a1b20bc47e3c9597" | "17829ac71aab4e8d" | "e8c962358d862e3f" | "afeea48bbb9913ad" => 2,
-        _ => return false,
-    };
-    let skip = rt_off_groups()[group];
+    let skip = off_skipped(rt_off_groups(), hash);
     if skip {
         tracing::info!(shader = hash, "host ray tracing off: a program whose rays can only miss is not dispatched");
     }
@@ -2485,6 +2537,39 @@ fn root_signature(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rt_off_skip_defaults_to_probes_and_cache() {
+        let skip = off_skip_set(None);
+        assert_eq!(skip.groups, [true, true, false, false, false, false]);
+        assert!(skip.hashes.is_empty());
+        assert!(off_skipped(&skip, "14264103296aa43a"));
+        assert!(off_skipped(&skip, "a53a7977fe762268"));
+        assert!(!off_skipped(&skip, "a1b20bc47e3c9597"));
+        assert!(!off_skipped(&skip, "f22a76fcb967ee59"));
+        assert_eq!(off_skip_set(Some("0")), OffSkip::default());
+        assert_eq!(off_skip_set(Some("none")), OffSkip::default());
+    }
+
+    #[test]
+    fn rt_off_skip_takes_the_new_groups_only_when_listed() {
+        let skip = off_skip_set(Some("probes, cache,Screen,reflect,shadows"));
+        assert_eq!(skip.groups, [true, true, false, true, true, true]);
+        for hash in ["f22a76fcb967ee59", "6d7fe7745ab9c6d8", "36f04a4ed0ad1d9b", "0873f80dd84a3c5c", "559d9f0184e15fe3", "32ed072b9f845048"] {
+            assert!(off_skipped(&skip, hash), "{hash}");
+        }
+        assert!(!off_skipped(&skip, "a1b20bc47e3c9597"));
+        assert!(!off_skipped(&skip, "bad01f53f53248e5"));
+    }
+
+    #[test]
+    fn rt_off_skip_takes_program_hashes() {
+        let skip = off_skip_set(Some("cache,DEADBEEF00112233,deadbeef00112233,123,zzzzzzzzzzzzzzzz"));
+        assert_eq!(skip.groups, [false, true, false, false, false, false]);
+        assert_eq!(skip.hashes, ["deadbeef00112233"]);
+        assert!(off_skipped(&skip, "deadbeef00112233"));
+        assert!(!off_skipped(&skip, "14264103296aa43a"));
+    }
 
     fn guard_shader(stage: &'static str, hash: &str) -> Arc<Shader> {
         Arc::new(Shader {
