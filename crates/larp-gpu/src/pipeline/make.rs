@@ -3530,6 +3530,10 @@ fn warm_start_target(logical: usize, current: usize, avail_phys: Option<u64>) ->
 /// with `LARP_PIPELINE_WORKERS` set, on an AMD driver (larp #208), with the
 /// opt-in startup recovery, or once the startup hold has ended.
 pub(super) fn add_warm_start_workers() {
+    // `LARP_WARM_START_WORKERS=0`: the pool keeps its usual size.
+    if !warm_start_setting(std::env::var("LARP_WARM_START_WORKERS").ok().as_deref()) {
+        return;
+    }
     WARM_START.store(true, Ordering::Relaxed);
     static ONCE: std::sync::Once = std::sync::Once::new();
     let Some(pool) = POOL.get() else {
@@ -3562,6 +3566,10 @@ pub(super) fn add_warm_start_workers() {
             );
         }
     });
+}
+
+fn warm_start_setting(value: Option<&str>) -> bool {
+    !matches!(value.map(str::trim), Some("0" | "off" | "false"))
 }
 
 /// A worker makes `p`, which it asked for at `asked` ([`next`]), and counts
@@ -4487,6 +4495,15 @@ mod tests {
             assert!(queue.pause_for_memory(2, || Some((8 * GIB, COMMIT_LOW_BYTES))));
             assert!(!queue.pause_for_memory(0, || panic!("last worker cannot pause")));
             assert!(Arc::ptr_eq(&queue.pop(0).unwrap(), &p));
+        }
+    }
+
+    #[test]
+    fn warm_start_workers_can_be_turned_off() {
+        assert!(super::warm_start_setting(None));
+        assert!(super::warm_start_setting(Some("1")));
+        for off in ["0", "off", "false"] {
+            assert!(!super::warm_start_setting(Some(off)));
         }
     }
 
