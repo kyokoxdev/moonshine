@@ -742,10 +742,17 @@ fn release(kind: Kind, released: Option<Heap>) {
     }
 }
 
+#[cfg(test)]
 fn card_spare_idle_ms(f: crate::cardmem::Figures, tight: bool) -> Option<u64> {
+    card_spare_idle_ms_spilling(f, tight, false)
+}
+
+/// A card spilling into shared memory (LarpCity #6911) lets its cold empty
+/// heaps go as one past its target does.
+fn card_spare_idle_ms_spilling(f: crate::cardmem::Figures, tight: bool, spilling: bool) -> Option<u64> {
     if f.over_budget() {
         Some(OVER_BUDGET_IDLE_MS)
-    } else if tight && f.budget != 0 && f.used >= f.target() {
+    } else if spilling || (tight && f.budget != 0 && f.used >= f.target()) {
         Some(SPARE_IDLE_MS)
     } else {
         None
@@ -763,7 +770,8 @@ fn trim_card_spare(growth: Growth, empty: bool, empty_since: Option<u64>, now: u
 /// either gets the heap and clears its age or searches for another one.
 pub(crate) fn trim_idle_card_spare() {
     let Some(f) = crate::cardmem::figures() else { return };
-    let Some(idle_ms) = card_spare_idle_ms(f, crate::cardmem::tight_budget()) else { return };
+    let spilling = crate::cardmem::spilling_now();
+    let Some(idle_ms) = card_spare_idle_ms_spilling(f, crate::cardmem::tight_budget(), spilling) else { return };
     let now = crate::host::now_ms();
     let released = CARD_KINDS.map(|kind| {
         let mut pool = pool(kind);
@@ -963,6 +971,9 @@ mod tests {
             assert_eq!(card_spare_idle_ms(Figures { used: budget + 1, ..f }, tight), Some(OVER_BUDGET_IDLE_MS));
         }
         assert_eq!(card_spare_idle_ms(Figures { budget: 0, system: 0, used: 1 }, true), None);
+        let cool = Figures { budget: 16 << 30, system: 16 << 30, used: 12 << 30 };
+        assert_eq!(card_spare_idle_ms_spilling(cool, false, false), None);
+        assert_eq!(card_spare_idle_ms_spilling(cool, false, true), Some(SPARE_IDLE_MS));
     }
 
     #[test]

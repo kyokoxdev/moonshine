@@ -16981,6 +16981,25 @@ impl Host {
         larp_shader::emit::host_is_amd()
     }
 
+    /// Whether the host card shares the PC's memory (UMA), asked once;
+    /// `None` where the device does not say.
+    pub(crate) fn integrated(&self) -> Option<bool> {
+        static UMA: OnceLock<Option<bool>> = OnceLock::new();
+        *UMA.get_or_init(|| {
+            let mut arch = D3D12_FEATURE_DATA_ARCHITECTURE1::default();
+            // SAFETY: a plain query that fills our structure.
+            unsafe {
+                self.device.CheckFeatureSupport(
+                    D3D12_FEATURE_ARCHITECTURE1,
+                    (&raw mut arch).cast(),
+                    size_of_val(&arch) as u32,
+                )
+            }
+            .ok()
+            .map(|()| arch.UMA.as_bool())
+        })
+    }
+
     /// The host adapter's dedicated video memory in bytes (its physical
     /// size), or 0 where it cannot be asked. Unlike [`Self::video_memory`]'s
     /// budget this does not move with other processes or `--card-budget`.
