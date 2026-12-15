@@ -2486,9 +2486,10 @@ fn dropped_mips_share_only_matching_retirement_points() {
     store.note_drop(8, 10, 32);
     store.note_drop(8, 11, 16);
     assert_eq!(store.going.len(), 3);
-    for (finished, frame, expected) in [(6, 14, 65584), (7, 13, 48), (8, 13, 16), (8, 14, 0)] {
+    // moonshine lets a dropped mip go once its frame has passed (`trim`).
+    for (finished, frame, expected) in [(6, 14, 65584), (7, 13, 48), (8, 11, 16), (8, 13, 0)] {
         let pending: u64 = store.going.iter()
-            .filter(|&&(started, at, _)| finished < started || frame < at + GOING_FRAMES)
+            .filter(|&&(started, at, _)| finished < started || frame == at)
             .map(|entry| entry.2).sum();
         assert_eq!(pending, expected);
     }
