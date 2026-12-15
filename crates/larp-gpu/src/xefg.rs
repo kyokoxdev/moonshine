@@ -170,6 +170,11 @@ pub(crate) fn presents() -> bool {
 
 static PRESENTS: AtomicBool = AtomicBool::new(false);
 
+/// XeSS FG generates frames now (cheap enough to ask every frame).
+pub(crate) fn generating() -> bool {
+    SHOWN_EACH.load(Relaxed) > 1
+}
+
 /// The frames shown to each of the title's while XeSS FG generates now (0: not generating).
 static SHOWN_EACH: AtomicU32 = AtomicU32::new(0);
 /// If the user asked for a higher multiplier than Intel's SDK allows on this GPU

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use crate::object::{HRESULT, S_FALSE, S_OK, This};
 
+mod autocap;
 pub mod mip_limits;
 
 /// What a wait returns when its time is up first.
@@ -77,6 +78,10 @@ struct FrameClock {
     configured_fps: Option<u32>,
     live: Option<(Duration, u64)>,
     mip_sample: Option<mip_limits::Sample>,
+    /// The interval the title or the live setting asked for, before the
+    /// automatic frame generation cap ([`autocap`]).
+    asked: Option<Duration>,
+    pacer: autocap::Pacer,
 }
 
 static CLOCK: Mutex<FrameClock> = Mutex::new(FrameClock {
@@ -84,6 +89,8 @@ static CLOCK: Mutex<FrameClock> = Mutex::new(FrameClock {
     configured_fps: None,
     live: None,
     mip_sample: None,
+    asked: None,
+    pacer: autocap::Pacer::new(),
 });
 static FRAME: AtomicU64 = AtomicU64::new(0);
 
@@ -119,10 +126,23 @@ impl FrameClock {
         tracing::info!(fps, ?interval, "frame interval: applied live frame_rate setting");
     }
 
-    fn restart(&mut self, interval: Duration) {
+    fn restart(&mut self, asked: Duration) {
+        self.asked = Some(asked);
+        let interval = self.pacer.interval(asked);
         // A new interval starts from now, after the last tick handed out.
         let first = LAST.iter().map(|t| t.load(Ordering::Relaxed)).max().unwrap_or(0);
         self.timer = Some(Clock { start: Instant::now(), interval, first });
+    }
+
+    /// The interval asked for before any automatic cap.
+    fn asked_interval(&self) -> Duration {
+        self.asked.or(self.timer.as_ref().map(|c| c.interval)).unwrap_or(SIXTIETH)
+    }
+
+    /// Restart at the asked interval after the automatic cap changed.
+    fn repace(&mut self) {
+        let asked = self.asked_interval();
+        self.restart(asked);
     }
 
     fn effective_interval_us(&self, asked_us: u32, frame: u64) -> Duration {
@@ -282,6 +302,7 @@ pub(crate) extern "system" fn wait(
         last(kind).fetch_max(tick, Ordering::Relaxed);
         S_OK
     };
+    autocap::waited(origin, wait.min(limit));
     #[cfg(feature = "diagnostics")]
     {
         use crate::copystat::{C, add};
@@ -297,6 +318,7 @@ pub(crate) extern "system" fn wait(
         crate::host::tick();
         crate::cardmem::pressure_tick(frame);
         mip_limits::frame();
+        autocap::frame();
         crate::stall::start();
         crate::reflex::submit_begin();
         if !token.is_null() {
