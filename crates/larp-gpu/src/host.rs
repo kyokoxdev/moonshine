@@ -785,6 +785,7 @@ fn sweep() {
     crate::drivercache::start();
     crate::memory::trim_idle();
     crate::shadow::let_go_idle();
+    crate::rt::trim_live_tables();
     crate::heaps::trim_idle_card_spare();
     crate::allocators::trim_idle();
     let finished = finished();
