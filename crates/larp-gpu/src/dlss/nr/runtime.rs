@@ -646,6 +646,12 @@ impl<Owner> Drop for Feature<Owner> {
 mod tests {
     use super::*;
 
+    /// The temp folder by its long name: hosted runners set `TEMP` with an
+    /// 8.3 short name (`RUNNER~1`), which the model walk reads as a redirect.
+    fn long_temp() -> PathBuf {
+        std::fs::canonicalize(std::env::temp_dir()).unwrap()
+    }
+
     #[test]
     fn retired_handles_release_through_their_creator_before_shutdown() {
         use crate::dlss::{LAYOUTS, Params};
@@ -995,7 +1001,7 @@ mod tests {
 
     #[test]
     fn missing_or_tampered_compatibility_gives_f10_guidance() {
-        let root = std::env::temp_dir().join(format!("larp-nr-compat-{}", std::process::id()));
+        let root = long_temp().join(format!("larp-nr-compat-{}", std::process::id()));
         let compat = root.join("dlss-nr-compat");
         std::fs::create_dir_all(&compat).unwrap();
         assert!(matches!(compatibility(&root), Err(MISSING)));
@@ -1048,7 +1054,7 @@ mod tests {
 
     #[test]
     fn ordinary_local_model_is_pinned_and_still_requires_a_signature() {
-        let root = std::env::temp_dir().join(format!("larp-nr-path-{}", std::process::id()));
+        let root = long_temp().join(format!("larp-nr-path-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         let path = root.join(RUNTIME);
         std::fs::write(&path, b"unsigned model").unwrap();
