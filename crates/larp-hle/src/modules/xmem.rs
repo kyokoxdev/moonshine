@@ -267,6 +267,7 @@ pub extern "system" fn XMemVirtualAlloc(
         && size != 0
         && size <= slots::MOST
         && flags & ADDRESS_32BIT == 0
+        && slots::on()
     {
         match slots::alloc(size, kind, (asked_kind, flags, asked_protect), protect) {
             Ok(Some(at)) => return at,
@@ -436,6 +437,24 @@ mod slots {
 
     fn add(i: usize, n: u64) -> u64 {
         COUNTS[i].fetch_add(n, Relaxed)
+    }
+
+    /// Whether small blocks take places in arenas: on unless
+    /// `LARP_XMEM_SMALL_ARENA` is `0`, `off` or `false`, which keeps each
+    /// block a reservation of its own as before. Read once.
+    pub(super) fn on() -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        *ON.get_or_init(|| {
+            let on = on_from(std::env::var("LARP_XMEM_SMALL_ARENA").ok().as_deref());
+            if !on {
+                tracing::info!("xmem small blocks: arenas off (LARP_XMEM_SMALL_ARENA), each block keeps a reservation of its own");
+            }
+            on
+        })
+    }
+
+    pub(super) fn on_from(value: Option<&str>) -> bool {
+        !matches!(value.map(|v| v.trim().to_ascii_lowercase()).as_deref(), Some("0" | "off" | "false" | "no"))
     }
 
     /// A place for `size` bytes asked with `asked` (kind, flags, protection),
@@ -2626,6 +2645,16 @@ mod small_block_tests {
         unsafe { (at as *mut u8).write(9) };
         // The title's release, as `memfree` passes it on.
         assert_eq!(title_free(at, 0, MEM_RELEASE), Some(1));
+    }
+
+    #[test]
+    fn the_switch_turns_arenas_off_only_when_asked() {
+        assert!(slots::on_from(None));
+        assert!(slots::on_from(Some("1")));
+        assert!(slots::on_from(Some("")));
+        assert!(!slots::on_from(Some("0")));
+        assert!(!slots::on_from(Some(" OFF ")));
+        assert!(!slots::on_from(Some("false")));
     }
 
     #[test]
