@@ -220,6 +220,42 @@ fn card_floor(f: Figures, shared_tight: bool) -> u32 {
     if spilling(f, shared_tight) { floor.max(CARD_OVER_MOST) } else { floor }
 }
 
+/// A card whose budget is at most this is a small one ([`small_card_floor`]):
+/// a 4 GB card's budget is about 3.3 to 3.6 GB, a 6 GB card's above 5.
+const SMALL_CARD_BUDGET: u64 = 5 << 30;
+/// [`small_card_floor`]'s level when `LARP_SMALL_CARD_FLOOR` is unset: far
+/// and middle bands one level below the title's choice, the nearest whole.
+const SMALL_CARD_LEVEL: u32 = CARD_OVER_MOST;
+
+/// The streaming pressure's least level on a small card, from the first
+/// frame: `level` (0 to [`MOST_PRESSURE`]) where the budget is at most
+/// [`SMALL_CARD_BUDGET`], 0 elsewhere. The title chooses a texture's band
+/// only when it looks at it again, which may be seldom, so what loads before
+/// the pressure has risen stays at full detail, and a pressure that unwinds
+/// when the use dips loads far textures whole again until the card spills
+/// once more. On a 4 GB card the pressure is held here from the start.
+fn small_card_floor(f: Figures, level: u32) -> u32 {
+    if f.budget != 0 && f.budget <= SMALL_CARD_BUDGET { level.min(MOST_PRESSURE) } else { 0 }
+}
+
+/// `LARP_SMALL_CARD_FLOOR=<level>` (0 to 4; 0, `off`: none), read once.
+fn small_card_level() -> u32 {
+    static LEVEL: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *LEVEL.get_or_init(|| {
+        let level = small_card_setting(std::env::var("LARP_SMALL_CARD_FLOOR").ok().as_deref());
+        tracing::info!(level, "card memory: streaming pressure held at {level} or more on a card of 5 GB or less (LARP_SMALL_CARD_FLOOR; 0: off)");
+        level
+    })
+}
+
+fn small_card_setting(value: Option<&str>) -> u32 {
+    match value.map(str::trim) {
+        None | Some("") => SMALL_CARD_LEVEL,
+        Some(v) if v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("false") => 0,
+        Some(v) => v.parse::<u32>().map_or(SMALL_CARD_LEVEL, |l| l.min(MOST_PRESSURE)),
+    }
+}
+
 /// The figures of this frame and the streamed textures' heaps' bytes at the
 /// look that gave them; the system is asked at the first call of a frame
 /// (and after [`HELD`] where none begins). `None`: the system reports none.
@@ -541,9 +577,10 @@ pub(crate) fn pressure_tick(frame: u64) {
     let refused = delta.budget.saturating_add(delta.space);
     let next_budget = card.and_then(|f| crate::pager::elastic_tick(f.used, texture_heap_room(), f.target(), delta.budget));
     let card_floor = card.map_or(0, |f| card_floor(f, shared_tight));
+    let floor = card.map_or(card_floor, |f| card_floor.max(small_card_floor(f, small_card_level())));
     let pool_milli = if budget == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(budget)) as u64 };
     let shortage = shortage(refused, delta.space, budget, next_budget);
-    if let Some(level) = p.step(Sample { refused: shortage, pool_milli, card_floor }) {
+    if let Some(level) = p.step(Sample { refused: shortage, pool_milli, card_floor: floor }) {
         PRESSURE_LEVEL.store(u64::from(level), Relaxed);
         tracing::info!(
             level,
@@ -902,6 +939,45 @@ mod tests {
         assert!(shared_tight(true, [budget, edge]));
         assert!(!shared_tight(false, [budget, budget]));
         assert!(!shared_tight(true, [0, 1]));
+    }
+
+    #[test]
+    fn small_card_floor_holds_far_and_middle_bands_from_the_start() {
+        let card = |budget| Figures { budget, system: budget, used: 0 };
+        assert_eq!(small_card_floor(card(3400 << 20), SMALL_CARD_LEVEL), CARD_OVER_MOST);
+        assert_eq!(small_card_floor(card(5 * GIB), SMALL_CARD_LEVEL), CARD_OVER_MOST);
+        assert_eq!(small_card_floor(card(5 * GIB + 1), SMALL_CARD_LEVEL), 0);
+        assert_eq!(small_card_floor(card(0), SMALL_CARD_LEVEL), 0);
+        assert_eq!(small_card_floor(card(3400 << 20), 0), 0);
+        assert_eq!(small_card_floor(card(3400 << 20), 9), MOST_PRESSURE);
+        // The nearest band keeps its detail at the default level.
+        assert_eq!((0..=3).map(|b| adaptive_drop(SMALL_CARD_LEVEL, b)).collect::<Vec<_>>(), [1, 1, 1, 0]);
+    }
+
+    #[test]
+    fn small_card_floor_setting() {
+        assert_eq!(small_card_setting(None), SMALL_CARD_LEVEL);
+        assert_eq!(small_card_setting(Some("")), SMALL_CARD_LEVEL);
+        assert_eq!(small_card_setting(Some("0")), 0);
+        assert_eq!(small_card_setting(Some("off")), 0);
+        assert_eq!(small_card_setting(Some("FALSE")), 0);
+        assert_eq!(small_card_setting(Some(" 3 ")), 3);
+        assert_eq!(small_card_setting(Some("7")), MOST_PRESSURE);
+        assert_eq!(small_card_setting(Some("x")), SMALL_CARD_LEVEL);
+    }
+
+    #[test]
+    fn pressure_does_not_unwind_below_the_small_card_floor() {
+        let mut p = Pressure::NEW;
+        let floor = Sample { refused: 0, pool_milli: 700, card_floor: SMALL_CARD_LEVEL };
+        for _ in 0..RAISE_FRAMES * SMALL_CARD_LEVEL {
+            p.step(floor);
+        }
+        assert_eq!(p.level, SMALL_CARD_LEVEL);
+        for _ in 0..LOWER_FRAMES << MOST_BOUNCES {
+            p.step(floor);
+        }
+        assert_eq!(p.level, SMALL_CARD_LEVEL);
     }
 
     #[test]
