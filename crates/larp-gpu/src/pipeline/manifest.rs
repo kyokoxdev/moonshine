@@ -74,6 +74,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_FG_AUTO_CAP",
     "LARP_FRAMES_AHEAD",
     "LARP_RT_OFF_SKIP",
+    "LARP_WARM_START_WORKERS",
     "LARP_VRS",
     "LARP_FG_COPY_TRIM",
     "LARP_TEXTURE_ALLOC_INFO_CACHE",
@@ -366,6 +367,11 @@ pub(crate) fn load() {
             ms,
             "pipeline warm manifest: loaded, pipelines with a blob on disk are passed over undescribed"
         );
+        // The pipelines still made at the start are mostly loaded from
+        // their blobs: more workers for the startup queue.
+        if mode == Mode::On {
+            super::make::add_warm_start_workers();
+        }
     } else {
         tracing::info!(file = found, ?mode, ms, "pipeline warm manifest: no entries");
     }
