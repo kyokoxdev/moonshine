@@ -174,7 +174,7 @@ struct Summary {
     bytes: u64,
 }
 
-/// VIctory's recovery rule: establish a readable version before pruning
+/// The original layer's recovery rule: establish a readable version before pruning
 /// any older one. A broken newer directory keeps its number, not its priority.
 fn current(dir: &Path) -> std::io::Result<Option<Version>> {
     let mut committed = Vec::new();

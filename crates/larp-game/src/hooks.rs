@@ -701,7 +701,7 @@ pub struct SettingsManager {
 /// hold never writes it.
 ///
 /// From larpcity/larp#1937; the places and globals are
-/// ToLIManl/VIctory-Hydra's (ecbd78be7, "Stage 14").
+/// ToLIManl's (ecbd78be7, "Stage 14").
 #[derive(Debug, Clone, Copy)]
 pub struct LodScale {
     /// Offset in the image of the world LOD scale (a f32).

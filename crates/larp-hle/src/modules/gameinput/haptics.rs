@@ -1,7 +1,7 @@
 //! DualSense haptics (`LARP_DS_HAPTICS`, default on when a PlayStation
 //! controller is detected; `0` disables): the PS5 build's haptic sounds,
-//! played on the controller's actuators. Ported from lobomfz/VIctory-xmem#273
-//! (`crates/victory-loader/src/haptics.rs`, f9b5585), Windows only.
+//! played on the controller's actuators. Ported from lobomfz's fork #273
+//! (its loader crate's `src/haptics.rs`, f9b5585), Windows only.
 //!
 //! Sounds meant for the pad's actuators carry effect route 7, which both
 //! builds' mixers send to the `PadHaptics` mix group. A mix group is one of

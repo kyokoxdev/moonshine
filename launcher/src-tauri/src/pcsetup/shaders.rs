@@ -7,7 +7,7 @@ pub struct ShaderPackAudit {
     /// Shader files and pack markers that are not VODKA's (see [`release_shader_name`]).
     pub foreign_files: Vec<PathBuf>,
     pub foreign_dxil: usize,
-    pub has_victory_marker: bool,
+    pub has_pack_marker: bool,
     pub is_source_tree: bool,
 }
 
@@ -45,7 +45,7 @@ pub(crate) fn release_shader_name(name: &str) -> bool {
     )
 }
 
-/// Audits `dir` for foreign shader-pack files (e.g. Victory/ReVictory or LarpCity packs
+/// Audits `dir` for foreign shader-pack files (e.g. LarpCity packs
 /// mixed into VODKA's `shader-replace/`).
 pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
     let mut audit = ShaderPackAudit::default();
@@ -77,7 +77,7 @@ pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
             audit.missing.remove(name);
         } else if lower == ".shader-pack-version" || release_shader_name(&lower) {
             if lower == ".shader-pack-version" {
-                audit.has_victory_marker = true;
+                audit.has_pack_marker = true;
             }
             if lower.ends_with(".dxil") {
                 audit.foreign_dxil += 1;
@@ -106,13 +106,13 @@ pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
     let audit = audit_shader_replace(&dir);
     if !audit.foreign_files.is_empty() {
         let n = audit.foreign_files.len();
-        let detail = if audit.has_victory_marker {
+        let detail = if audit.has_pack_marker {
             format!(
-                "Found {n} foreign file(s) in shader-replace (Victory / ReVictory shader pack detected via .shader-pack-version). Foreign shader packs use a different layout and cause missing pipelines / a black 3D world."
+                "Found {n} foreign file(s) in shader-replace (a foreign shader pack detected via .shader-pack-version). Foreign shader packs use a different layout and cause missing pipelines / a black 3D world."
             )
         } else if audit.foreign_dxil > 0 {
             format!(
-                "Found {n} unrecognized file(s) in shader-replace ({} foreign .dxil). Mixing shader packs from other forks (Victory, LarpCity, etc.) causes missing pipelines and a black 3D world.",
+                "Found {n} unrecognized file(s) in shader-replace ({} foreign .dxil). Mixing shader packs from other forks (LarpCity, etc.) causes missing pipelines and a black 3D world.",
                 audit.foreign_dxil
             )
         } else {
@@ -120,7 +120,7 @@ pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
                 "Found {n} unrecognized extra file(s) in shader-replace. Clean them so only VODKA's shipped shaders remain."
             )
         };
-        let status = if audit.has_victory_marker || audit.foreign_dxil > 0 {
+        let status = if audit.has_pack_marker || audit.foreign_dxil > 0 {
             Status::Bad
         } else {
             Status::Warn
@@ -326,7 +326,7 @@ mod tests {
         let dirty = check_shader_replace(&cfg, temp.path());
         assert_eq!(dirty.status, Status::Bad);
         assert_eq!(dirty.fix, Some("Remove foreign shaders"));
-        assert!(dirty.detail.contains("Victory"), "{}", dirty.detail);
+        assert!(dirty.detail.contains(".shader-pack-version"), "{}", dirty.detail);
 
         #[cfg(windows)]
         let msg = apply("shaders", &cfg, temp.path()).unwrap();

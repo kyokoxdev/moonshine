@@ -719,7 +719,7 @@ unsafe extern "system" fn slot_ensure_locked(this: usize, size: u32, slot: usize
 }
 
 /// Serialize slot changes and reject the -1 link in the free-node test (#344).
-/// Ported from larpcity/larp#709 by deebsy, based on lobomfz/VIctory-xmem#466
+/// Ported from larpcity/larp#709 by deebsy, based on lobomfz's fork #466
 /// by vMohammad24 (GPL-3.0-or-later). VODKA ports by Kal0s-design and rinsrevenge.
 ///
 /// # Safety

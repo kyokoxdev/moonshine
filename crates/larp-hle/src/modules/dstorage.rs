@@ -240,7 +240,7 @@ extern "system" fn create_queue(
 }
 
 /// Adapted from VGLALALA/vodka-rdna#80 (@ddxsuperman) and
-/// VictoryX-dev/Revive#107. Keep the console budget for low or unknown RAM.
+/// Revive #107. Keep the console budget for low or unknown RAM.
 fn staging_floor(ram_gib: Option<u64>) -> u64 {
     match ram_gib {
         Some(20..) => 96 << 20,

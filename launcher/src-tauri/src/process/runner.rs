@@ -1,7 +1,7 @@
 use super::*;
 
 /// Warns in Logs before Play / Prepare Shaders when foreign
-/// files (such as Victory/ReVictory or LarpCity shader packs) are mixed into
+/// files (such as LarpCity shader packs) are mixed into
 /// VODKA's `shader-replace/` folder.
 pub(super) fn warn_foreign_shaders(config: &Config, root: &Path, output: &mut Output) {
     let Some(dir) = crate::pcsetup::resolve_shader_replace_dir(config, root) else {
@@ -11,8 +11,8 @@ pub(super) fn warn_foreign_shaders(config: &Config, root: &Path, output: &mut Ou
     if audit.foreign_files.is_empty() {
         return;
     }
-    let marker = if audit.has_victory_marker {
-        " (Victory / ReVictory shader pack detected)"
+    let marker = if audit.has_pack_marker {
+        " (a foreign shader pack detected)"
     } else {
         ""
     };

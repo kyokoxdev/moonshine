@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Direct3D12::*;
 /// or narrower buses) 4 costs little to see and saves fetches on every
 /// textured surface at a slant. Only samplers made at run time
 /// (`CreateSamplerX`); samplers inside translated shaders and the pipeline
-/// cache are untouched. (After VIctory LITE Steel's `VICTORY_MAX_ANISO`,
+/// cache are untouched. (After the same cap in Jayopur's 4 GB build,
 /// GPL-3.0.)
 fn max_aniso() -> u32 {
     static CAP: OnceLock<u32> = OnceLock::new();
