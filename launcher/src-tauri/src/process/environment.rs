@@ -374,6 +374,9 @@ pub(super) fn build(
     if launch.gpu_crash_diagnostics {
         child.env("LARP_D3D12_DRED", "1");
     }
+    if !launch.nvidia_flicker_fix {
+        child.env("LARP_PROMOTED_ROW_ZERO", "0");
+    }
     // Auto inherits both overrides, including a disabled HID reader. Native
     // wins over SDL in the runtime, so reset that preference when requesting
     // SDL. Auto mode still allows HID fallback if SDL cannot open the pad.
