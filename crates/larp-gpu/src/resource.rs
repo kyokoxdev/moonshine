@@ -2377,6 +2377,9 @@ fn host_texture(
         SamplerFeedbackMipRegion: D3D12_MIP_REGION::default(),
     };
     let pooled = std::cell::Cell::new(false);
+    // One placed in a heap of its own instead of committed
+    // (`crate::placedrt`): that heap.
+    let own_heap: std::cell::Cell<Option<ID3D12Heap>> = std::cell::Cell::new(None);
     // In the pool the copy is made with the render target flag where the
     // rule gives it ([`clearable_desc`]), as the member was laid out. Where
     // the pool gives it no place, the copy is made as ever, without the
@@ -2489,6 +2492,14 @@ fn host_texture(
                 }
             }
         }
+        if crate::placedrt::enabled() && crate::placedrt::eligible(&plain) {
+            let _zone = larp_tracy::zone!("host texture: placed in a heap of its own");
+            let clear = clear_value.as_ref().map(|v| std::ptr::from_ref(v).cast());
+            if let Some(p) = crate::placedrt::make(host, device, &plain, &desc1, state, clear, casts) {
+                own_heap.set(Some(p.heap));
+                return Ok(Some(p.texture));
+            }
+        }
         let _zone = larp_tracy::zone!("host texture: CreateCommittedResource3");
         // SAFETY: a description of the host's layout, a clear value of the
         // same (format, then color or depth and stencil), the formats as
@@ -2542,10 +2553,23 @@ fn host_texture(
     match made {
         Ok(Some(t)) => {
             // (One placed in the alias pool's heap is counted with the heap.)
+            // (One placed in a heap of its own: the heap is its memory, freed
+            // with it.)
             if !pooled.get() {
-                crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &t);
-                if d.flags & (TARGET | DEPTH | UNORDERED) != 0 {
-                    keep_drawn_resident(&device, &t);
+                match own_heap.take() {
+                    Some(h) => {
+                        crate::hostmem::heap(crate::hostmem::Pool::Textures, &h);
+                        // A placed resource takes its heap's priority.
+                        if d.flags & (TARGET | DEPTH | UNORDERED) != 0 {
+                            keep_drawn_resident(&device, &h);
+                        }
+                    }
+                    None => {
+                        crate::hostmem::committed(crate::hostmem::Pool::Textures, &heap, &t);
+                        if d.flags & (TARGET | DEPTH | UNORDERED) != 0 {
+                            keep_drawn_resident(&device, &t);
+                        }
+                    }
                 }
             }
             name(&t, !casts.is_empty());
@@ -2575,17 +2599,16 @@ fn host_texture(
 #[cfg(windows)]
 fn keep_drawn_resident(
     device: &windows::Win32::Graphics::Direct3D12::ID3D12Device10,
-    texture: &windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    texture: &impl windows::core::Interface,
 ) {
     use windows::Win32::Graphics::Direct3D12::{D3D12_RESIDENCY_PRIORITY, D3D12_RESIDENCY_PRIORITY_HIGH, ID3D12Pageable};
-    use windows::core::Interface;
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*ON.get_or_init(|| crate::enabled_by_default("LARP_RESIDENCY_PRIORITY")) {
         return;
     }
     let Ok(pageable) = texture.cast::<ID3D12Pageable>() else { return };
     let priority = D3D12_RESIDENCY_PRIORITY(D3D12_RESIDENCY_PRIORITY_HIGH.0 | 0xFFFF);
-    // SAFETY: a live committed resource of the device's and one priority for it.
+    // SAFETY: a live committed resource or heap of the device's and one priority for it.
     let set = unsafe { device.SetResidencyPriority(1, &Some(pageable), &priority) };
     if let Err(error) = set {
         static SAID: std::sync::Once = std::sync::Once::new();
