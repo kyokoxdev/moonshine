@@ -2047,7 +2047,12 @@ fn elastic_next(
     if refused > 0 && card.saturating_sub(room) + ELASTIC_STEP <= target && budget < most {
         return (budget + ELASTIC_STEP).min(most);
     }
-    if budget > base && refused == 0 && (calm >= ELASTIC_CALM || card > target) {
+    // Past the target the raise must come back even while the title is
+    // still refused: refusals go on there by design (pressure holds the
+    // card over target), so waiting for them to stop kept a raised budget
+    // for the rest of the run (#3360, #3157). The floor below still never
+    // goes under the pool's use, so only new loads are refused.
+    if budget > base && ((refused == 0 && calm >= ELASTIC_CALM) || card > target) {
         // Never under the pool's use, rounded up to a step.
         let floor = base.max(used.div_ceil(ELASTIC_STEP) * ELASTIC_STEP);
         return budget.saturating_sub(ELASTIC_STEP).max(floor).min(budget);
@@ -2258,6 +2263,11 @@ mod tests {
         assert_eq!(elastic_next(raised, base, most, 1500 * MB, 0, 10, 4000 * MB, 0, target), raised);
         // At the lowered budget nothing goes lower.
         assert_eq!(elastic_next(base, base, most, 100 * MB, 0, ELASTIC_CALM, 6000 * MB, 0, target), base);
+        // Past the target and still refused: it goes down anyway, not under the use.
+        assert_eq!(elastic_next(raised, base, most, 1500 * MB, 500, 0, 6000 * MB, 0, target), raised - ELASTIC_STEP);
+        assert_eq!(elastic_next(raised, base, most, 2990 * MB, 500, 0, 6000 * MB, 0, target), raised);
+        // Refused at or under the target without room: it stays raised.
+        assert_eq!(elastic_next(raised, base, most, 1500 * MB, 500, 0, target, 0, target), raised);
     }
 
     #[test]
