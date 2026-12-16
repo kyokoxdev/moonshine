@@ -233,7 +233,8 @@ fn migration_prefers_legacy_sibling_and_persists_repairs() {
         assert_eq!(loaded.paths.larp_exe, old.join("vodka.exe"));
         assert_eq!(loaded.language, "auto");
         assert_eq!(loaded.launch.game_language, "auto");
-        assert_eq!(loaded.launch.rt, "hardware");
+        // Moonshine keeps RT off for the stand-in lighting.
+        assert_eq!(loaded.launch.rt, "off");
         assert_eq!(loaded.launch.console, "series-x");
         assert_eq!(loaded.launch.ds_input, config::PlayStationInput::Native);
         assert_eq!(loaded.launch.subrender_workers, clamped);
@@ -265,7 +266,8 @@ fn unknown_json_survives_a_clean_read_but_is_dropped_on_rewrite() {
     for object in [&json, &json["launch"], &json["paths"], &json["theme"]] {
         assert!(object.get("future").is_none());
     }
-    input["launch"]["rt"] = json!("off");
+    // An unsupported game language is repaired on load, which rewrites the file.
+    input["launch"]["gameLanguage"] = json!("unknown");
     fs::write(&file, input.to_string()).unwrap();
     assert_eq!(Config::load(root).unwrap(), config);
     assert_eq!(fs::read(&file).unwrap(), saved);
