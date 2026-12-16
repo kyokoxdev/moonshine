@@ -3191,6 +3191,15 @@ fn ping_pong_exchange_from(raw: Option<&str>) -> bool {
     raw.is_some_and(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"))
 }
 
+/// `LARP_PROMOTED_ROW_ZERO` (default on; `0`/`off` disables): constant
+/// buffers promoted to root CBVs are read at a row the driver cannot know
+/// when it compiles the program, as root constants already are on NVIDIA
+/// (VODKA #3213: plates and clothing flickering between two materials).
+fn promoted_row_zero() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| env_switch_on("LARP_PROMOTED_ROW_ZERO"))
+}
+
 /// [`user_zero_wanted`] on a host that is NVIDIA's (`nvidia`) or not.
 fn user_zero_for(nvidia: bool, stage: HwStage) -> bool {
     nvidia && stage != HwStage::Cs
@@ -10291,7 +10300,7 @@ impl<'a> Lower<'a> {
                         Some(&r) => r,
                         None => {
                             let ri = self.s.m.i32(byte >> 4);
-                            let ri = if promoted.is_some() { self.unknown_row(c, ri) } else { ri };
+                            let ri = if promoted.is_some() && promoted_row_zero() { self.unknown_row(c, ri) } else { ri };
                             let r = self.s.op(
                                 c,
                                 "cbufferLoadLegacy.i32",
@@ -10309,7 +10318,7 @@ impl<'a> Lower<'a> {
                 None => {
                     let off = self.s.m.i32(4 * k);
                     let a = self.s.m.bin(c, Bin::Add, addr, off);
-                    self.cbuffer_dword(h, a, promoted.is_some())
+                    self.cbuffer_dword(h, a, promoted.is_some() && promoted_row_zero())
                 }
             };
             self.write(inst, Reg::S(code + k as u8), x, None);
@@ -17343,7 +17352,7 @@ impl<'a> Lower<'a> {
                 let a = self.s.m.bin(c, Bin::Add, byte, four);
                 let x = match placed {
                     Some((_, at)) => self.constants_dword(h, at, a),
-                    None => self.cbuffer_dword(h, a, promoted.is_some()),
+                    None => self.cbuffer_dword(h, a, promoted.is_some() && promoted_row_zero()),
                 };
                 self.write(inst, Reg::V(reg + k as u8), x, guard);
             }
