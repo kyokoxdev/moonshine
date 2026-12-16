@@ -24,7 +24,7 @@ REQUIRED = (
 )
 SHADER = re.compile(r"[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface|cbvs|srvs|tsrvs|tuavs)")
 SHADOW = "191ecaed66eea3b1.compute.dxil"
-LAUNCHER = "vodka-launcher"
+LAUNCHER = "moonshine"
 
 
 def checked(path: Path, *, directory: bool = False) -> Path:

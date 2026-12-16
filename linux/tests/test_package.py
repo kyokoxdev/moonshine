@@ -72,11 +72,11 @@ class PackageTests(unittest.TestCase):
     def test_tauri_is_the_only_entry_and_is_byte_exact(self):
         self.package()
         with tarfile.open(self.output) as archive:
-            item = archive.getmember("vodka/vodka-launcher")
+            item = archive.getmember("vodka/moonshine")
             self.assertEqual((item.mode, item.uid, item.gid, item.mtime), (0o755, 0, 0, 0))
             self.assertEqual(archive.extractfile(item).read(), self.launcher.read_bytes())
-            self.assertEqual([n for n in archive.getnames() if "launcher" in n], [item.name])
-            self.assertNotIn("vodka/vodka-launcher.exe", archive.getnames())
+            self.assertEqual([n for n in archive.getnames() if "moonshine" in n or "launcher" in n], [item.name])
+            self.assertNotIn("vodka/moonshine.exe", archive.getnames())
 
     def test_missing_launcher_arguments_preserve_previous_archive(self):
         self.output.write_bytes(b"previous")
@@ -126,7 +126,7 @@ class PackageTests(unittest.TestCase):
 
     def test_payload_and_modes(self):
         for name in (
-            "vodka-launcher.exe", "launcher-config.json", "d3dcompiler_47.dll",
+            "moonshine.exe", "launcher-config.json", "d3dcompiler_47.dll",
             "linux/unrelated.py", "linux/build.sh", "licenses/unrelated.txt",
             "shader-replace/nvidia-od/bbbbbbbbbbbbbbbb.compute.dxil",
             "shader-replace/old.pdb", "cache/compiled.dxil", "data/save",
@@ -139,7 +139,7 @@ class PackageTests(unittest.TestCase):
             regular = [member.name for member in archive if member.isfile()]
             self.assertCountEqual(
                 regular,
-                ["vodka/" + name for name in (*FILES, "vodka-launcher")],
+                ["vodka/" + name for name in (*FILES, "moonshine")],
             )
             for item in archive:
                 self.assertEqual((item.uid, item.gid, item.mtime), (0, 0, 0))
@@ -148,12 +148,12 @@ class PackageTests(unittest.TestCase):
                     continue
                 self.assertTrue(item.isfile())
                 name = item.name.removeprefix("vodka/")
-                executable = name.endswith(".sh") or name == "vodka-launcher"
+                executable = name.endswith(".sh") or name == "moonshine"
                 self.assertEqual(item.mode, 0o755 if executable else 0o644)
                 content = archive.extractfile(item).read()
                 if name.endswith(".sh"):
                     self.assertNotIn(b"\r", content)
-                elif name == "vodka-launcher":
+                elif name == "moonshine":
                     self.assertEqual(content, self.launcher.read_bytes())
                 else:
                     self.assertEqual(content, (self.portable / name).read_bytes())

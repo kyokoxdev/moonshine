@@ -98,7 +98,7 @@ def smoke(args, base):
                 dest.write_bytes(archive.extractfile(item).read())
                 dest.chmod(item.mode)
     install = base / "vodka"
-    launcher = install / "vodka-launcher"
+    launcher = install / "moonshine"
     if launcher.read_bytes() != args.native.read_bytes():
         raise RuntimeError("ELF changed during packaging")
     # Substitute a fixture compiler digest in this extracted test copy only.

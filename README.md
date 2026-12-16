@@ -4,7 +4,7 @@ Experimental compatibility layer focused on optimization on low-end devices. Tes
 
 moonshine is a modified fork of [VODKA](https://github.com/skuza-oss/vodka) by skuza, changed in December 2026. The changes target GPUs with little video memory (4 GB class): stand-in lighting when ray tracing is off, and video memory residency that keeps hot buffers on the card.
 
-Expect bugs. Internal names (`vodka.exe`, `LARP_*` variables) are unchanged from upstream, and the launcher's updater still offers upstream releases, which replace this build.
+Expect bugs. The launcher is `moonshine.exe` (`moonshine` on Linux). The core keeps upstream's name, `vodka.exe`, so Windows' GPU choice and the NVIDIA driver profile stay attached to it, and `LARP_*` variables are unchanged. The launcher tells you when VODKA publishes a release and links to it, but never downloads or installs it, because that would replace this build.
 
 This repository contains no original title files, assets, saves or proprietary SDK binaries. Supply your own copy. It is not affiliated with or endorsed by any title's developer or publisher, or by any platform holder.
 
