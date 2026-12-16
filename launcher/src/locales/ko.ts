@@ -1574,6 +1574,8 @@ export default {
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "게임 텍스처의 비등방성 필터링을 제한합니다 (LARP_MAX_ANISO). 4는 4 GB GPU에서 눈에 띄는 차이 없이 메모리 대역폭을 절약합니다. 비워 두면 게임의 16x를 유지합니다.",
   "Ray Tracing": "레이 트레이싱",
   "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "끄면 레이 트레이싱 구조를 만들지 않고 (LARP_RT=off) 빠진 간접광과 반사를 가벼운 대체 조명으로 채웁니다 (LARP_AMBIENT*). 실험적: 레이 트레이싱을 켜면 메모리나 시간이 부족한 4 GB GPU용.",
+  "NVIDIA material flicker fix": "NVIDIA 재질 깜빡임 수정",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU에서 옷, 번호판 등 재질이 두 모습 사이에서 깜빡이는 것을 막습니다 (LARP_PROMOTED_ROW_ZERO). 끄면 예전처럼 셰이더 상수를 읽습니다. 바꾸면 변환된 셰이더를 다시 만듭니다.",
   "Default (16x)": "기본값 (16x)",
   "8x": "8x",
   "4x": "4x",
@@ -1588,8 +1590,6 @@ export default {
   "Shader cache moved to {0}": "셰이더 캐시를 {0}(으)로 옮겼습니다",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "셰이더 캐시를 {0}(으)로 옮겼습니다. {1}의 일부 파일을 지우지 못했으니 직접 삭제하세요.",
   "Tree fix": "나무 수정",
-  "NVIDIA material flicker fix": "NVIDIA 재질 깜빡임 수정",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU에서 옷, 번호판 등 재질이 두 모습 사이에서 깜빡이는 것을 막습니다 (LARP_PROMOTED_ROW_ZERO). 끄면 예전처럼 셰이더 상수를 읽습니다. 바꾸면 변환된 셰이더를 다시 만듭니다.",
   "Off (default)": "끄기 (기본값)",
   "Hold 30 FPS": "30 FPS 유지",
   "Hold 40 FPS": "40 FPS 유지",
@@ -1617,8 +1617,5 @@ export default {
   "Default (3 under 7 GB)": "기본값 (7GB 미만은 3)",
   "2: nearest whole": "2: 가까운 것은 그대로",
   "3: nearest a level lower": "3: 가까운 것도 한 단계 낮춤",
-  "4: most": "4: 최대",
-  "NVIDIA material flicker fix": "NVIDIA 재질 깜빡임 수정",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU에서 옷, 번호판 등 재질이 두 모습 사이에서 깜빡이는 것을 막습니다 (LARP_PROMOTED_ROW_ZERO). 끄면 예전처럼 셰이더 상수를 읽습니다. 바꾸면 변환된 셰이더를 다시 만듭니다.",
   "4: most": "4: 최대"
 } satisfies Record<string, string>

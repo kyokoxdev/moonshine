@@ -1361,6 +1361,8 @@ export default {
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "يحدّ من الترشيح متباين الخواص لخامات اللعبة (LARP_MAX_ANISO). القيمة 4 توفّر عرض نطاق الذاكرة على بطاقات 4 GB مع فرق مرئي طفيف؛ تركه فارغًا يُبقي قيمة اللعبة 16x.",
   "Ray Tracing": "تتبّع الأشعة",
   "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "الإيقاف لا يبني هياكل تتبّع الأشعة (LARP_RT=off) ويملأ الإضاءة المرتدة والانعكاسات المفقودة ببديل خفيف (LARP_AMBIENT*). تجريبي: لبطاقات 4 GB التي تنفد ذاكرتها أو وقتها مع تشغيل تتبّع الأشعة.",
+  "NVIDIA material flicker fix": "إصلاح وميض المواد على NVIDIA",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "يمنع وميض الملابس واللوحات والمواد الأخرى بين مظهرين على معالجات NVIDIA الرسومية (LARP_PROMOTED_ROW_ZERO). أوقفه لقراءة ثوابت التظليل كما كان سابقًا. تغييره يعيد بناء المظللات المترجمة.",
   "Default (16x)": "الافتراضي (16x)",
   "8x": "8x",
   "4x": "4x",
@@ -1375,8 +1377,6 @@ export default {
   "Shader cache moved to {0}": "تم نقل ذاكرة التظليل المؤقتة إلى {0}",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "تم نقل ذاكرة التظليل المؤقتة إلى {0}. تعذر حذف بعض الملفات في {1}؛ احذفها يدويًا.",
   "Tree fix": "إصلاح الأشجار",
-  "NVIDIA material flicker fix": "إصلاح وميض المواد على NVIDIA",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "يمنع وميض الملابس واللوحات والمواد الأخرى بين مظهرين على معالجات NVIDIA الرسومية (LARP_PROMOTED_ROW_ZERO). أوقفه لقراءة ثوابت التظليل كما كان سابقًا. تغييره يعيد بناء المظللات المترجمة.",
   "Off (default)": "متوقف (الافتراضي)",
   "Hold 30 FPS": "تثبيت 30 إطارًا",
   "Hold 40 FPS": "تثبيت 40 إطارًا",
@@ -1404,8 +1404,5 @@ export default {
   "Default (3 under 7 GB)": "الافتراضي (3 تحت 7 غيغابايت)",
   "2: nearest whole": "2: الأقرب كاملة",
   "3: nearest a level lower": "3: الأقرب أقل بمستوى",
-  "4: most": "4: الأقصى",
-  "NVIDIA material flicker fix": "إصلاح وميض المواد على NVIDIA",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "يمنع وميض الملابس واللوحات والمواد الأخرى بين مظهرين على معالجات NVIDIA الرسومية (LARP_PROMOTED_ROW_ZERO). أوقفه لقراءة ثوابت التظليل كما كان سابقًا. تغييره يعيد بناء المظللات المترجمة.",
   "4: most": "4: الأقصى"
 } satisfies Record<string, string>

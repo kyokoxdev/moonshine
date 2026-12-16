@@ -1613,6 +1613,8 @@ export default {
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Ограничивает анизотропную фильтрацию текстур игры (LARP_MAX_ANISO). 4 экономит пропускную способность памяти на видеокартах с 4 ГБ почти без видимой разницы; пустое значение оставляет 16x игры.",
   "Ray Tracing": "Трассировка лучей",
   "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Выкл. не строит структуры трассировки лучей (LARP_RT=off) и заменяет недостающий отражённый свет и отражения лёгкой заменой (LARP_AMBIENT*). Экспериментально: для видеокарт с 4 ГБ, которым с трассировкой лучей не хватает памяти или времени.",
+  "NVIDIA material flicker fix": "Исправление мерцания материалов NVIDIA",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Не даёт одежде, номерам и другим материалам мерцать между двумя видами на GPU NVIDIA (LARP_PROMOTED_ROW_ZERO). Выключите, чтобы читать константы шейдеров как раньше. Изменение пересобирает переведённые шейдеры.",
   "Default (16x)": "По умолчанию (16x)",
   "8x": "8x",
   "4x": "4x",
@@ -1627,8 +1629,6 @@ export default {
   "Shader cache moved to {0}": "Кэш шейдеров перемещён в {0}",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "Кэш шейдеров перемещён в {0}. Некоторые файлы в {1} удалить не удалось; удалите их вручную.",
   "Tree fix": "Исправление деревьев",
-  "NVIDIA material flicker fix": "Исправление мерцания материалов NVIDIA",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Не даёт одежде, номерам и другим материалам мерцать между двумя видами на GPU NVIDIA (LARP_PROMOTED_ROW_ZERO). Выключите, чтобы читать константы шейдеров как раньше. Изменение пересобирает переведённые шейдеры.",
   "Off (default)": "Выкл. (по умолчанию)",
   "Hold 30 FPS": "Держать 30 FPS",
   "Hold 40 FPS": "Держать 40 FPS",
@@ -1656,8 +1656,5 @@ export default {
   "Default (3 under 7 GB)": "По умолчанию (3 при менее 7 ГБ)",
   "2: nearest whole": "2: ближние целиком",
   "3: nearest a level lower": "3: ближние на уровень ниже",
-  "4: most": "4: максимум",
-  "NVIDIA material flicker fix": "Исправление мерцания материалов NVIDIA",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Не даёт одежде, номерам и другим материалам мерцать между двумя видами на GPU NVIDIA (LARP_PROMOTED_ROW_ZERO). Выключите, чтобы читать константы шейдеров как раньше. Изменение пересобирает переведённые шейдеры.",
   "4: most": "4: максимум"
 } satisfies Record<string, string>

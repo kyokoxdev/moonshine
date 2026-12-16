@@ -1600,6 +1600,8 @@ export default {
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Limite le filtrage anisotrope des textures du jeu (LARP_MAX_ANISO). 4 économise la bande passante mémoire sur les GPU de 4 Go avec peu de différence visible ; vide conserve le 16x du jeu.",
   "Ray Tracing": "Ray tracing",
   "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Désactivé ne construit aucune structure de ray tracing (LARP_RT=off) et remplace la lumière indirecte et les reflets manquants par une approximation légère (LARP_AMBIENT*). Expérimental : pour les GPU de 4 Go qui manquent de mémoire ou de temps avec le ray tracing.",
+  "NVIDIA material flicker fix": "Correctif du scintillement des matériaux NVIDIA",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Empêche les vêtements, plaques et autres matériaux de scintiller entre deux apparences sur les GPU NVIDIA (LARP_PROMOTED_ROW_ZERO). Désactivez-le pour lire les constantes de shader comme avant. Le modifier reconstruit les shaders traduits.",
   "Default (16x)": "Par défaut (16x)",
   "8x": "8x",
   "4x": "4x",
@@ -1614,8 +1616,6 @@ export default {
   "Shader cache moved to {0}": "Cache de shaders déplacé vers {0}",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "Cache de shaders déplacé vers {0}. Certains fichiers de {1} n'ont pas pu être supprimés ; supprimez-les à la main.",
   "Tree fix": "Correctif des arbres",
-  "NVIDIA material flicker fix": "Correctif du scintillement des matériaux NVIDIA",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Empêche les vêtements, plaques et autres matériaux de scintiller entre deux apparences sur les GPU NVIDIA (LARP_PROMOTED_ROW_ZERO). Désactivez-le pour lire les constantes de shader comme avant. Le modifier reconstruit les shaders traduits.",
   "Off (default)": "Désactivé (par défaut)",
   "Hold 30 FPS": "Maintenir 30 FPS",
   "Hold 40 FPS": "Maintenir 40 FPS",
@@ -1643,8 +1643,5 @@ export default {
   "Default (3 under 7 GB)": "Par défaut (3 sous 7 Go)",
   "2: nearest whole": "2 : proches intactes",
   "3: nearest a level lower": "3 : proches d'un niveau en dessous",
-  "4: most": "4 : maximum",
-  "NVIDIA material flicker fix": "Correctif du scintillement des matériaux NVIDIA",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Empêche les vêtements, plaques et autres matériaux de scintiller entre deux apparences sur les GPU NVIDIA (LARP_PROMOTED_ROW_ZERO). Désactivez-le pour lire les constantes de shader comme avant. Le modifier reconstruit les shaders traduits.",
   "4: most": "4 : maximum"
 } satisfies Record<string, string>

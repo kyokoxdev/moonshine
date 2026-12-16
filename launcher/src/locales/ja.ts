@@ -1519,6 +1519,8 @@ export default {
   "{0}. VODKA is tuned and tested on NVIDIA only; AMD cards often crash in the shader compiler. LarpCity has a separate AMD build.": "{0}。VODKA は NVIDIA でのみ調整とテストを行っています。AMD のカードはシェーダーコンパイラーでクラッシュすることがよくあります。LarpCity には AMD 向けの別ビルドがあります。",
   "{0}/{1} runtimes verified": "{0}/{1} ランタイム検証済み",
   "Press F9 in game for the performance overlay.": "ゲーム中に F9 を押すとパフォーマンスオーバーレイを表示します。",
+  "NVIDIA material flicker fix": "NVIDIA マテリアルのちらつき修正",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU で服やプレートなどのマテリアルが 2 つの見た目の間でちらつくのを防ぎます (LARP_PROMOTED_ROW_ZERO)。オフにすると以前どおりシェーダー定数を読み込みます。変更すると変換済みシェーダーを再構築します。",
   "Default (16x)": "既定 (16x)",
   "8x": "8x",
   "4x": "4x",
@@ -1533,8 +1535,6 @@ export default {
   "Shader cache moved to {0}": "シェーダーキャッシュを {0} に移動しました",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "シェーダーキャッシュを {0} に移動しました。{1} の一部のファイルを削除できなかったので、手動で削除してください。",
   "Tree fix": "樹木の修正",
-  "NVIDIA material flicker fix": "NVIDIA マテリアルのちらつき修正",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU で服やプレートなどのマテリアルが 2 つの見た目の間でちらつくのを防ぎます (LARP_PROMOTED_ROW_ZERO)。オフにすると以前どおりシェーダー定数を読み込みます。変更すると変換済みシェーダーを再構築します。",
   "Off (default)": "オフ (既定)",
   "Hold 30 FPS": "30 FPS を維持",
   "Hold 40 FPS": "40 FPS を維持",
@@ -1562,8 +1562,5 @@ export default {
   "Default (3 under 7 GB)": "既定 (7 GB 未満は 3)",
   "2: nearest whole": "2: 近くはそのまま",
   "3: nearest a level lower": "3: 近くも 1 段階下げる",
-  "4: most": "4: 最大",
-  "NVIDIA material flicker fix": "NVIDIA マテリアルのちらつき修正",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU で服やプレートなどのマテリアルが 2 つの見た目の間でちらつくのを防ぎます (LARP_PROMOTED_ROW_ZERO)。オフにすると以前どおりシェーダー定数を読み込みます。変更すると変換済みシェーダーを再構築します。",
   "4: most": "4: 最大"
 } satisfies Record<string, string>
