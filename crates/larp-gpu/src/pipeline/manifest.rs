@@ -74,6 +74,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_FG_AUTO_CAP",
     "LARP_FRAMES_AHEAD",
     "LARP_EVEN_PACE",
+    "LARP_RT_OFF_SKIP",
     "LARP_WARM_START_WORKERS",
     "LARP_VRS",
     "LARP_FG_COPY_TRIM",
