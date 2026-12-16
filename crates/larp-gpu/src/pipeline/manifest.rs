@@ -81,6 +81,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_EVEN_PACE",
     "LARP_VRS",
     "LARP_XMEM_SMALL_ARENA",
+    "LARP_EVEN_PACE",
     "LARP_DYN_LOD",
     "LARP_RT_OFF_SKIP",
     "LARP_CARD_OVER_MOST",
