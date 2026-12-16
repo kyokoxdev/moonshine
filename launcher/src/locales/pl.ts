@@ -1382,5 +1382,11 @@ export default {
   "Even Frame Pacing": "Równomierne tempo klatek",
   "Evens out frames that run below the frame cap, so a short frame waits for the average (LARP_EVEN_PACE). Can smooth frame generation. Off by default.": "Wyrównuje klatki poniżej limitu, więc krótka klatka czeka do średniej (LARP_EVEN_PACE). Może wygładzić generowanie klatek. Domyślnie wyłączone.",
   "Ray Tracing Off: Skipped Work": "Ray tracing wyłączony: pomijana praca",
-  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "Przy wyłączonym ray tracingu: która pozostała praca promieni nie jest wykonywana (LARP_RT_OFF_SKIP). Domyślnie pomija sondy i pamięć podręczną. Pominięcie sond ekranowych lub odbić oszczędza czas GPU, ale może zostawić nieaktualne światło lub odbicia."
+  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "Przy wyłączonym ray tracingu: która pozostała praca promieni nie jest wykonywana (LARP_RT_OFF_SKIP). Domyślnie pomija sondy i pamięć podręczną. Pominięcie sond ekranowych lub odbić oszczędza czas GPU, ale może zostawić nieaktualne światło lub odbicia.",
+  "Texture thinning when VRAM is full": "Odchudzanie tekstur przy pełnej VRAM",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Jak mocno odchudzane są strumieniowane tekstury, gdy GPU przekracza cel pamięci lub przelewa się do RAM systemu (LARP_CARD_OVER_MOST). Domyślnie 3 na kartach poniżej 7 GB, co obniża też o poziom najbliższe tekstury, by karta przestała się przelewać; 2 zostawia najbliższe w całości, jak wcześniej.",
+  "Default (3 under 7 GB)": "Domyślnie (3 poniżej 7 GB)",
+  "2: nearest whole": "2: najbliższe w całości",
+  "3: nearest a level lower": "3: najbliższe o poziom niżej",
+  "4: most": "4: najwięcej"
 } satisfies Record<string, string>

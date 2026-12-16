@@ -1382,5 +1382,11 @@ export default {
   "Even Frame Pacing": "توزيع متساوٍ للإطارات",
   "Evens out frames that run below the frame cap, so a short frame waits for the average (LARP_EVEN_PACE). Can smooth frame generation. Off by default.": "يوازن الإطارات التي تعمل تحت حد الإطارات، فينتظر الإطار القصير حتى المتوسط (LARP_EVEN_PACE). قد يجعل توليد الإطارات أنعم. متوقف افتراضيًا.",
   "Ray Tracing Off: Skipped Work": "إيقاف تتبع الأشعة: العمل المتخطى",
-  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "عند إيقاف تتبع الأشعة، أي أعمال الأشعة المتبقية لا تُشغَّل (LARP_RT_OFF_SKIP). الافتراضي يتخطى المجسات والذاكرة المؤقتة. تخطي مجسات الشاشة أو الانعكاسات يوفر وقت المعالج الرسومي لكنه قد يترك إضاءة أو انعكاسات قديمة."
+  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "عند إيقاف تتبع الأشعة، أي أعمال الأشعة المتبقية لا تُشغَّل (LARP_RT_OFF_SKIP). الافتراضي يتخطى المجسات والذاكرة المؤقتة. تخطي مجسات الشاشة أو الانعكاسات يوفر وقت المعالج الرسومي لكنه قد يترك إضاءة أو انعكاسات قديمة.",
+  "Texture thinning when VRAM is full": "تخفيف الخامات عند امتلاء ذاكرة الفيديو",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "مدى تخفيف الخامات المتدفقة عندما يتجاوز المعالج الرسومي هدف ذاكرته أو يفيض إلى ذاكرة النظام (LARP_CARD_OVER_MOST). الافتراضي 3 على البطاقات الأقل من 7 غيغابايت، ويخفض أيضًا أقرب الخامات مستوى واحدًا لتتوقف البطاقة عن الفيض؛ القيمة 2 تبقي أقرب الخامات كاملة كما كان سابقًا.",
+  "Default (3 under 7 GB)": "الافتراضي (3 تحت 7 غيغابايت)",
+  "2: nearest whole": "2: الأقرب كاملة",
+  "3: nearest a level lower": "3: الأقرب أقل بمستوى",
+  "4: most": "4: الأقصى"
 } satisfies Record<string, string>

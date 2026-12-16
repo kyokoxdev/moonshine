@@ -79,7 +79,7 @@ fn empty_config_has_the_windows_wire_defaults() {
         },
         "launch": {
             "console": "series-s", "resolution": "default", "skipIntro": true,
-            "streamBudget": null, "cardBudget": null, "keptMipsMb": null,
+            "streamBudget": null, "cardBudget": null, "cardOverMost": "default", "keptMipsMb": null,
             "ultimateEdition": false, "bonusPack": false,
             "dlssPreset": "default", "dlssInt8": "off", "rt": "hardware", "mipBias": null,
             "maxAniso": null, "dynLod": "off", "vrs": "off", "evenPace": false, "rtOffSkip": "default",

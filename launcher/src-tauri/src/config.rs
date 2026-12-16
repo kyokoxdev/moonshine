@@ -83,6 +83,9 @@ pub struct LaunchOptions {
     pub skip_intro: bool,
     pub stream_budget: Option<u64>,
     pub card_budget: Option<u64>,
+    /// `LARP_CARD_OVER_MOST`: how far streamed textures thin while the card is past its target
+    /// (2-4; default: 3 on cards under 7 GB, else 2).
+    pub card_over_most: String,
     pub kept_mips_mb: Option<u64>,
     pub ultimate_edition: bool,
     pub bonus_pack: bool,
@@ -130,6 +133,9 @@ pub struct LaunchOptions {
     pub mfg_unlocker: PathBuf,
 }
 
+/// The texture thinning levels the launcher offers (`LARP_CARD_OVER_MOST`).
+pub(crate) const CARD_OVER_MOSTS: [&str; 4] = [DEFAULT, "2", "3", "4"];
+
 impl Default for LaunchOptions {
     fn default() -> Self {
         Self {
@@ -138,6 +144,7 @@ impl Default for LaunchOptions {
             skip_intro: true,
             stream_budget: None,
             card_budget: None,
+            card_over_most: DEFAULT.into(),
             kept_mips_mb: None,
             ultimate_edition: false,
             bonus_pack: false,
@@ -387,6 +394,11 @@ impl Config {
                 "{label} must be a positive number of MB"
             );
         }
+        ensure!(
+            CARD_OVER_MOSTS.contains(&options.card_over_most.as_str()),
+            "Unknown texture thinning level: {}",
+            options.card_over_most
+        );
         ensure!(
             options
                 .dstorage_cache_gb

@@ -1634,5 +1634,11 @@ export default {
   "Even Frame Pacing": "Равномерный темп кадров",
   "Evens out frames that run below the frame cap, so a short frame waits for the average (LARP_EVEN_PACE). Can smooth frame generation. Off by default.": "Выравнивает кадры ниже ограничения частоты: короткий кадр ждёт до среднего (LARP_EVEN_PACE). Может сделать генерацию кадров плавнее. По умолчанию выключено.",
   "Ray Tracing Off: Skipped Work": "Трассировка лучей выкл.: пропускаемая работа",
-  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "При выключенной трассировке лучей — какая оставшаяся работа с лучами не выполняется (LARP_RT_OFF_SKIP). По умолчанию пропускаются пробы и кэш. Пропуск экранных проб или отражений экономит время GPU, но может оставить устаревший свет или отражения."
+  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "При выключенной трассировке лучей — какая оставшаяся работа с лучами не выполняется (LARP_RT_OFF_SKIP). По умолчанию пропускаются пробы и кэш. Пропуск экранных проб или отражений экономит время GPU, но может оставить устаревший свет или отражения.",
+  "Texture thinning when VRAM is full": "Прореживание текстур при заполненной видеопамяти",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Насколько прореживаются потоковые текстуры, пока GPU превышает целевой объём памяти или выгружает данные в ОЗУ (LARP_CARD_OVER_MOST). По умолчанию 3 на картах меньше 7 ГБ: ближайшие текстуры тоже понижаются на уровень, чтобы карта перестала выгружать; 2 оставляет ближайшие текстуры целыми, как раньше.",
+  "Default (3 under 7 GB)": "По умолчанию (3 при менее 7 ГБ)",
+  "2: nearest whole": "2: ближние целиком",
+  "3: nearest a level lower": "3: ближние на уровень ниже",
+  "4: most": "4: максимум"
 } satisfies Record<string, string>

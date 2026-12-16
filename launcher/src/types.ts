@@ -41,6 +41,7 @@ export interface LaunchOptions {
   skipIntro: boolean
   streamBudget: number | null
   cardBudget: number | null
+  cardOverMost: string
   keptMipsMb: number | null
   ultimateEdition: boolean
   bonusPack: boolean

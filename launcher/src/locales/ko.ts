@@ -1595,5 +1595,11 @@ export default {
   "Even Frame Pacing": "균일한 프레임 페이싱",
   "Evens out frames that run below the frame cap, so a short frame waits for the average (LARP_EVEN_PACE). Can smooth frame generation. Off by default.": "프레임 제한보다 낮게 도는 프레임을 고르게 맞춰, 짧은 프레임은 평균까지 기다립니다 (LARP_EVEN_PACE). 프레임 생성을 더 부드럽게 할 수 있습니다. 기본값은 끄기입니다.",
   "Ray Tracing Off: Skipped Work": "레이 트레이싱 끄기: 건너뛸 작업",
-  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "레이 트레이싱을 껐을 때 남은 레이 작업 중 실행하지 않을 것 (LARP_RT_OFF_SKIP). 기본값은 프로브와 캐시를 건너뜁니다. 화면 프로브나 반사를 건너뛰면 GPU 시간을 아끼지만 오래된 빛이나 반사가 남을 수 있습니다."
+  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "레이 트레이싱을 껐을 때 남은 레이 작업 중 실행하지 않을 것 (LARP_RT_OFF_SKIP). 기본값은 프로브와 캐시를 건너뜁니다. 화면 프로브나 반사를 건너뛰면 GPU 시간을 아끼지만 오래된 빛이나 반사가 남을 수 있습니다.",
+  "Texture thinning when VRAM is full": "VRAM이 가득 찼을 때 텍스처 줄이기",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "GPU가 메모리 목표를 넘거나 시스템 RAM으로 넘칠 때 스트리밍 텍스처를 얼마나 줄일지 (LARP_CARD_OVER_MOST). 7GB 미만 GPU에서는 기본값이 3이며, 가장 가까운 텍스처도 한 단계 낮춰 넘침을 멈춥니다. 2는 예전처럼 가장 가까운 텍스처를 그대로 둡니다.",
+  "Default (3 under 7 GB)": "기본값 (7GB 미만은 3)",
+  "2: nearest whole": "2: 가까운 것은 그대로",
+  "3: nearest a level lower": "3: 가까운 것도 한 단계 낮춤",
+  "4: most": "4: 최대"
 } satisfies Record<string, string>

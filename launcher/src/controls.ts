@@ -344,6 +344,13 @@ export const launchFields: LaunchFieldMeta[] = [
     unit: 'MB',
   },
   {
+    key: 'cardOverMost',
+    label: 'Texture thinning when VRAM is full',
+    description: 'How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.',
+    control: 'select',
+    choices: [['default', 'Default (3 under 7 GB)'], ['2', '2: nearest whole'], ['3', '3: nearest a level lower'], ['4', '4: most']],
+  },
+  {
     key: 'keptMipsMb',
     label: 'Texture cache',
     description: 'Keeps textures in video memory to reduce reloading. Leave blank for Auto.',
@@ -580,6 +587,7 @@ export const advancedEngineFields: string[] = [
   'rtOffSkip',
   'streamBudget',
   'cardBudget',
+  'cardOverMost',
   'keptMipsMb',
   'dstorageCacheGb',
   'scaling_mode',

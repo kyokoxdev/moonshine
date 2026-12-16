@@ -1579,5 +1579,11 @@ export default {
   "Even Frame Pacing": "均匀帧间隔",
   "Evens out frames that run below the frame cap, so a short frame waits for the average (LARP_EVEN_PACE). Can smooth frame generation. Off by default.": "让低于帧率上限的帧更均匀，较短的帧会等到平均值 (LARP_EVEN_PACE)。可让帧生成更平滑。默认关闭。",
   "Ray Tracing Off: Skipped Work": "光线追踪关闭：跳过的工作",
-  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "关闭光线追踪时，不运行哪些剩余的光线工作 (LARP_RT_OFF_SKIP)。默认跳过探针和缓存。跳过屏幕探针或反射可节省 GPU 时间，但可能留下过时的光照或反射。"
+  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "关闭光线追踪时，不运行哪些剩余的光线工作 (LARP_RT_OFF_SKIP)。默认跳过探针和缓存。跳过屏幕探针或反射可节省 GPU 时间，但可能留下过时的光照或反射。",
+  "Texture thinning when VRAM is full": "显存已满时的纹理精简",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "当 GPU 超出显存目标或溢出到系统内存时，流式纹理精简的程度 (LARP_CARD_OVER_MOST)。7 GB 以下显卡默认为 3，会把最近的纹理也降一级，使显卡不再溢出；2 则像以前一样保留最近纹理的完整细节。",
+  "Default (3 under 7 GB)": "默认 (7 GB 以下为 3)",
+  "2: nearest whole": "2：最近的保持完整",
+  "3: nearest a level lower": "3：最近的降一级",
+  "4: most": "4：最大"
 } satisfies Record<string, string>
