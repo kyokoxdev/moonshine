@@ -4106,6 +4106,11 @@ impl Sent {
         }
     }
 
+    /// The handle of the table the list has at root parameter `param`.
+    fn table(&self, compute: bool, param: u32) -> Option<u64> {
+        self.had[usize::from(compute)].get(param as usize).filter(|h| h.kind == Arg::Table as u8).map(|h| h.value)
+    }
+
     #[inline]
     fn at(&mut self, compute: bool, param: u32) -> &mut Had {
         let had = &mut self.had[usize::from(compute)];
@@ -7153,12 +7158,29 @@ impl State {
                 View::Shader(r, _) | View::Unordered(r, ..) => r,
                 _ => return None,
             };
-            let word = host_slot(slot, table, (offset / 8) as usize)
-                .filter(|w| w & larp_shader::emit::CONSTANTS_IN_HEAP == 0)?;
+            // A promoted view (0.7.2 on) is no entry of a built list: the
+            // bind set it as a root table of its own.
+            let promoted = p.stages.first().and_then(|s| {
+                let (one, many) = match kind {
+                    ResourceType::Uav => (&s.promoted_table_uavs, &s.promoted_uav_bundle),
+                    _ => (&s.promoted_table_srvs, &s.promoted_bundle),
+                };
+                promoted_view(one, many.as_ref(), slot, offset / 8)
+            });
+            let handle = match promoted {
+                Some((param, at)) => {
+                    let first = self.sent.table(true, param)?;
+                    D3D12_GPU_DESCRIPTOR_HANDLE { ptr: first + heap.gpu_handle(at).ptr - heap.gpu_handle(0).ptr }
+                }
+                None => heap.gpu_handle(
+                    host_slot(slot, table, (offset / 8) as usize)
+                        .filter(|w| w & larp_shader::emit::CONSTANTS_IN_HEAP == 0)?,
+                ),
+            };
             let host = crate::resource::host_resource(resource as This)?;
             // SAFETY: a live resource.
             let desc = unsafe { host.GetDesc() };
-            Some((desc, heap.gpu_handle(word)))
+            Some((desc, handle))
         };
         let at = match role {
             Role::Resolve => {
@@ -7319,7 +7341,11 @@ impl State {
             Role::Radiance | Role::Air | Role::Cache | Role::Glint => image,
         };
         let (Some((of, image)), Some((seen, depth))) = (image, depth) else {
-            once!(?role, program = %p.name, "no stand-in for the indirect light: image or depth not found in its tables");
+            static SAID: AtomicU64 = AtomicU64::new(0);
+            let bit = 1u64 << (role as u32);
+            if SAID.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+                tracing::warn!(?role, program = %p.name, "no stand-in for the indirect light: image or depth not found in its tables");
+            }
             if role == Role::Miss {
                 crate::ambient::note_miss(MissNote::NotReady);
             }
@@ -11683,6 +11709,35 @@ impl State {
         }
         true
     }
+}
+
+/// Where a stage's bind put the promoted view of `entry` of the table at the
+/// title's root parameter `slot`: our root parameter, and the descriptor from
+/// the start of its table. `None`: not promoted, the view is in the table's list.
+fn promoted_view(
+    one: &[(u8, u8, u32, u8, u32)],
+    many: Option<&crate::pipeline::host::BundlePlan>,
+    slot: u8,
+    entry: u32,
+) -> Option<(u32, u32)> {
+    one.iter().find(|v| (v.1, v.2) == (slot, entry)).map(|v| (v.4, 0)).or_else(|| {
+        let bundle = many?;
+        let view = bundle.entries.iter().find(|v| (v.2, v.3) == (slot, entry))?;
+        Some((bundle.param, u32::from(view.0)))
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn promoted_views_are_found_where_the_bind_put_them() {
+    let one = [(0xFF, 1, 2, 4, 7)];
+    let many = crate::pipeline::host::BundlePlan { param: 9, count: 3, entries: vec![(0, 0xFF, 0, 58, 2), (2, 0xFF, 1, 16, 4)] };
+    assert_eq!(promoted_view(&one, None, 1, 2), Some((7, 0)));
+    assert_eq!(promoted_view(&one, Some(&many), 1, 16), Some((9, 2)));
+    assert_eq!(promoted_view(&one, Some(&many), 0, 2), None);
+    let mut sent = Sent::default();
+    (sent.at(true, 7).kind, sent.at(true, 7).value) = (Arg::Table as u8, 0x1000);
+    assert_eq!((sent.table(true, 7), sent.table(true, 6), sent.table(false, 7)), (Some(0x1000), None, None));
 }
 
 /// A global UAV barrier in `list` (`HostPipeline::rt_off_barrier`).
