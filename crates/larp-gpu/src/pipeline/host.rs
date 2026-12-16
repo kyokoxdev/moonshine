@@ -193,6 +193,42 @@ impl GraphicsState {
     }
 }
 
+impl GraphicsState {
+    /// Whether the draws are a pass over the screen: no vertex input, no
+    /// depth or stencil, a target (after VIctory-xmem's `screen_pass`).
+    fn screen_pass(&self) -> bool {
+        self.inputs.is_empty()
+            && (self.depth_format == DXGI_FORMAT_UNKNOWN
+                || !self.depth.DepthEnable.as_bool() && !self.depth.StencilEnable.as_bool())
+            && self.targets.NumRenderTargets > 0
+            && self.topology == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE
+    }
+
+    /// `LARP_VRS` (`crate::vrs`, from VIctory-xmem 38149a6 by chefulano):
+    /// whether the pipeline's draws stay at the full rate, and else whether
+    /// they are blended or opaque world draws a coarser rate may take.
+    fn vrs_flags(&self, bound: &[Stage], quad: bool) -> (bool, bool, bool) {
+        let n = self.targets.NumRenderTargets.min(8) as usize;
+        let has_integer_rtv = (0..n).any(|i| integer_format(self.targets.RTFormats[i]));
+        let ps_unsafe = bound.iter().find(|s| s.shader.stage == "pixel").is_none_or(|s| {
+            let t = s.translated();
+            t.ps_vrs_unsafe || t.stores || t.stores_images
+        });
+        if quad || n == 0 || self.screen_pass() || has_integer_rtv || self.samples.Count > 1 || ps_unsafe {
+            return (true, false, false);
+        }
+        let depth_enable = self.depth.DepthEnable.as_bool();
+        let depth_write = depth_enable && self.depth.DepthWriteMask != D3D12_DEPTH_WRITE_MASK_ZERO;
+        let blend0 = self.blend.RenderTarget[0].BlendEnable.as_bool();
+        let any_blend = if self.blend.IndependentBlendEnable.as_bool() {
+            (0..n).any(|i| self.blend.RenderTarget[i].BlendEnable.as_bool())
+        } else {
+            blend0
+        };
+        (false, blend0 && depth_enable && !depth_write, !any_blend && depth_write)
+    }
+}
+
 /// Integer render target formats: D3D12 cannot blend into them.
 fn integer_format(f: DXGI_FORMAT) -> bool {
     matches!(
@@ -1082,6 +1118,14 @@ pub(crate) struct HostPipeline {
     /// (`crate::draw::State::quad_class`).
     pub(crate) samples: u32,
     pub(crate) sample_mask: u32,
+    /// `LARP_VRS` (`crate::vrs`): its draws stay at the full rate.
+    pub(crate) vrs_pso_unsafe: bool,
+    /// `LARP_VRS`: a blended draw it may coarsen (blending, depth tested,
+    /// no depth write, not a pass over the screen).
+    pub(crate) vrs_blended: bool,
+    /// `LARP_VRS`: an opaque draw it may coarsen (no blending, depth write,
+    /// not a pass over the screen).
+    pub(crate) vrs_opaque: bool,
     /// A quad mask variant (`super::quad_pipeline`) of a title pipeline with
     /// no pixel stage, which it was given (`super::quad_mask_stage`).
     pub(crate) quad_stage: bool,
@@ -1900,6 +1944,9 @@ impl HostPipeline {
                 state: String::new(),
                 samples: 1,
                 sample_mask: u32::MAX,
+                vrs_pso_unsafe: true,
+                vrs_blended: false,
+                vrs_opaque: false,
                 quad_stage: false,
                 card_name: std::sync::OnceLock::new(),
                 group_base,
@@ -1928,6 +1975,7 @@ impl HostPipeline {
         };
         // The variant's sample mask: all enabled, the quad mask in its place.
         let sample_mask = if quad { u32::MAX } else { g.sample_mask };
+        let vrs = g.vrs_flags(&bound, quad);
         let state: Cow<'_, str> = if quad {
             Cow::Owned(format!("{} quad mask", g.describe()))
         } else {
@@ -1970,6 +2018,9 @@ impl HostPipeline {
                 state: String::new(),
                 samples: g.samples.Count.max(1),
                 sample_mask: g.sample_mask,
+                vrs_pso_unsafe: vrs.0,
+                vrs_blended: vrs.1,
+                vrs_opaque: vrs.2,
                 quad_stage: quad_stage.is_some(),
                 card_name: std::sync::OnceLock::new(),
                 group_base: None,
@@ -2126,6 +2177,9 @@ impl HostPipeline {
             },
             samples: g.samples.Count.max(1),
             sample_mask: g.sample_mask,
+            vrs_pso_unsafe: vrs.0,
+            vrs_blended: vrs.1,
+            vrs_opaque: vrs.2,
             quad_stage: quad_stage.is_some(),
             card_name: std::sync::OnceLock::new(),
             group_base: None,

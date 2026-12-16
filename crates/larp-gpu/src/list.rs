@@ -2308,6 +2308,28 @@ mod state {
     pub(super) extern "system" fn quad_mask(this: This, mask: u64) {
         with_state(this, |_, s| s.set_quad_mask(mask));
     }
+    /// Slot 124 (vt+0x3e0): `RSSetShadingRate` (`crate::vrs`); nothing
+    /// while `LARP_VRS` is off.
+    pub(super) extern "system" fn shading_rate(this: This, base: u32, combiners: *const [u32; 2]) {
+        if crate::vrs::mode() == crate::vrs::VrsMode::Off {
+            return;
+        }
+        let combiners = if combiners.is_null() {
+            [crate::vrs::COMBINER_PASSTHROUGH; 2]
+        } else {
+            // SAFETY: the title passes null or two combiners (on its stack:
+            // read now, not kept).
+            unsafe { combiners.read_unaligned() }
+        };
+        with_state(this, |_, s| s.set_shading_rate(base, combiners));
+    }
+    /// The same, its arguments in one word (`crate::vrs::pack_shading_rate`),
+    /// as a thin recording keeps them.
+    pub(super) extern "system" fn shading_rate_word(this: This, word: u64) {
+        let (base, combiners) = crate::vrs::unpack_shading_rate(word);
+        let combiners = combiners.unwrap_or([crate::vrs::COMBINER_PASSTHROUGH; 2]);
+        with_state(this, |_, s| s.set_shading_rate(base, combiners));
+    }
     pub(super) extern "system" fn heaps(this: This, count: u32, heaps: *const This) {
         with_state(this, |_, s| s.set_heaps(items(heaps, count)));
     }
@@ -3097,7 +3119,7 @@ const METHODS: [(usize, *const ()); 52] = [
     (73, ignored_state as *const ()),             // 0x248 pixel shader depth order
     (83, copy_texture_region_x as *const ()),     // 0x298
     (84, copy_resource_x as *const ()),           // 0x2a0
-    (124, ignored_state as *const ()),            // 0x3e0 shading rate
+    (124, state::shading_rate as *const ()),      // 0x3e0 shading rate (`LARP_VRS`)
     (127, state::dispatch_mesh as *const ()),     // 0x3f8 mesh dispatch
 ];
 /// The rest of [`METHODS`], kept apart only to stay readable.
