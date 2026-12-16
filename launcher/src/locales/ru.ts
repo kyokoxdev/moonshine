@@ -1627,6 +1627,8 @@ export default {
   "Shader cache moved to {0}": "Кэш шейдеров перемещён в {0}",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "Кэш шейдеров перемещён в {0}. Некоторые файлы в {1} удалить не удалось; удалите их вручную.",
   "Tree fix": "Исправление деревьев",
+  "NVIDIA material flicker fix": "Исправление мерцания материалов NVIDIA",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Не даёт одежде, номерам и другим материалам мерцать между двумя видами на GPU NVIDIA (LARP_PROMOTED_ROW_ZERO). Выключите, чтобы читать константы шейдеров как раньше. Изменение пересобирает переведённые шейдеры.",
   "Off (default)": "Выкл. (по умолчанию)",
   "Hold 30 FPS": "Держать 30 FPS",
   "Hold 40 FPS": "Держать 40 FPS",

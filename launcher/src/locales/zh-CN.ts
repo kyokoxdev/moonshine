@@ -1572,6 +1572,8 @@ export default {
   "Shader cache moved to {0}": "着色器缓存已移动到 {0}",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "着色器缓存已移动到 {0}。{1} 中的部分文件无法删除，请手动删除。",
   "Tree fix": "树木修复",
+  "NVIDIA material flicker fix": "NVIDIA 材质闪烁修复",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "防止 NVIDIA 显卡上的衣物、车牌等材质在两种外观之间闪烁 (LARP_PROMOTED_ROW_ZERO)。关闭后按以前的方式读取着色器常量。更改此项会重建已转换的着色器。",
   "Off (default)": "关闭 (默认)",
   "Hold 30 FPS": "保持 30 FPS",
   "Hold 40 FPS": "保持 40 FPS",

@@ -1375,6 +1375,8 @@ export default {
   "Shader cache moved to {0}": "Gölgelendirici önbelleği {0} konumuna taşındı",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "Gölgelendirici önbelleği {0} konumuna taşındı. {1} içindeki bazı dosyalar kaldırılamadı; bunları elle silin.",
   "Tree fix": "Ağaç düzeltmesi",
+  "NVIDIA material flicker fix": "NVIDIA malzeme titremesi düzeltmesi",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU'larda kıyafet, plaka ve diğer malzemelerin iki görünüm arasında titremesini önler (LARP_PROMOTED_ROW_ZERO). Gölgelendirici sabitlerini eskisi gibi okumak için kapatın. Değiştirmek çevrilmiş gölgelendiricileri yeniden oluşturur.",
   "Off (default)": "Kapalı (varsayılan)",
   "Hold 30 FPS": "30 FPS'de tut",
   "Hold 40 FPS": "40 FPS'de tut",

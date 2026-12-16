@@ -1375,6 +1375,8 @@ export default {
   "Shader cache moved to {0}": "Caché de sombreadores movida a {0}",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "Caché de sombreadores movida a {0}. No se pudieron quitar algunos archivos de {1}; bórralos a mano.",
   "Tree fix": "Corrección de árboles",
+  "NVIDIA material flicker fix": "Corrección del parpadeo de materiales en NVIDIA",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Evita que la ropa, las placas y otros materiales parpadeen entre dos aspectos en GPU NVIDIA (LARP_PROMOTED_ROW_ZERO). Desactívalo para leer las constantes de sombreado como antes. Cambiarlo reconstruye los sombreadores traducidos.",
   "Off (default)": "Desactivado (predeterminado)",
   "Hold 30 FPS": "Mantener 30 FPS",
   "Hold 40 FPS": "Mantener 40 FPS",

@@ -1588,6 +1588,8 @@ export default {
   "Shader cache moved to {0}": "셰이더 캐시를 {0}(으)로 옮겼습니다",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "셰이더 캐시를 {0}(으)로 옮겼습니다. {1}의 일부 파일을 지우지 못했으니 직접 삭제하세요.",
   "Tree fix": "나무 수정",
+  "NVIDIA material flicker fix": "NVIDIA 재질 깜빡임 수정",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU에서 옷, 번호판 등 재질이 두 모습 사이에서 깜빡이는 것을 막습니다 (LARP_PROMOTED_ROW_ZERO). 끄면 예전처럼 셰이더 상수를 읽습니다. 바꾸면 변환된 셰이더를 다시 만듭니다.",
   "Off (default)": "끄기 (기본값)",
   "Hold 30 FPS": "30 FPS 유지",
   "Hold 40 FPS": "40 FPS 유지",

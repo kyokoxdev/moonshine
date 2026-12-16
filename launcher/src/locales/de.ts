@@ -1375,6 +1375,8 @@ export default {
   "Shader cache moved to {0}": "Shader-Cache nach {0} verschoben",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "Shader-Cache nach {0} verschoben. Einige Dateien in {1} konnten nicht entfernt werden; lösche sie von Hand.",
   "Tree fix": "Baum-Fix",
+  "NVIDIA material flicker fix": "NVIDIA-Fix für flackernde Materialien",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Verhindert, dass Kleidung, Schilder und andere Materialien auf NVIDIA-GPUs zwischen zwei Looks flackern (LARP_PROMOTED_ROW_ZERO). Ausschalten liest Shader-Konstanten wie bisher. Eine Änderung baut übersetzte Shader neu.",
   "Off (default)": "Aus (Standard)",
   "Hold 30 FPS": "30 FPS halten",
   "Hold 40 FPS": "40 FPS halten",

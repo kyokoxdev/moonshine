@@ -1375,6 +1375,8 @@ export default {
   "Shader cache moved to {0}": "تم نقل ذاكرة التظليل المؤقتة إلى {0}",
   "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "تم نقل ذاكرة التظليل المؤقتة إلى {0}. تعذر حذف بعض الملفات في {1}؛ احذفها يدويًا.",
   "Tree fix": "إصلاح الأشجار",
+  "NVIDIA material flicker fix": "إصلاح وميض المواد على NVIDIA",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "يمنع وميض الملابس واللوحات والمواد الأخرى بين مظهرين على معالجات NVIDIA الرسومية (LARP_PROMOTED_ROW_ZERO). أوقفه لقراءة ثوابت التظليل كما كان سابقًا. تغييره يعيد بناء المظللات المترجمة.",
   "Off (default)": "متوقف (الافتراضي)",
   "Hold 30 FPS": "تثبيت 30 إطارًا",
   "Hold 40 FPS": "تثبيت 40 إطارًا",
