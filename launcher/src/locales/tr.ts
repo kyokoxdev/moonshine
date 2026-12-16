@@ -1396,5 +1396,11 @@ export default {
   "Even Frame Pacing": "Eşit kare zamanlaması",
   "Evens out frames that run below the frame cap, so a short frame waits for the average (LARP_EVEN_PACE). Can smooth frame generation. Off by default.": "Kare sınırının altında çalışan kareleri eşitler, kısa bir kare ortalamayı bekler (LARP_EVEN_PACE). Kare oluşturmayı akıcılaştırabilir. Varsayılan olarak kapalı.",
   "Ray Tracing Off: Skipped Work": "Işın izleme kapalı: atlanan iş",
-  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "Işın izleme kapalıyken kalan hangi ışın işinin çalıştırılmayacağı (LARP_RT_OFF_SKIP). Varsayılan, sondaları ve önbelleği atlar. Ekran sondalarını veya yansımaları atlamak GPU süresinden kazandırır ama eski ışık veya yansımalar bırakabilir."
+  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "Işın izleme kapalıyken kalan hangi ışın işinin çalıştırılmayacağı (LARP_RT_OFF_SKIP). Varsayılan, sondaları ve önbelleği atlar. Ekran sondalarını veya yansımaları atlamak GPU süresinden kazandırır ama eski ışık veya yansımalar bırakabilir.",
+  "Texture thinning when VRAM is full": "VRAM dolunca doku inceltme",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "GPU bellek hedefini aştığında veya sistem RAM'ine taştığında akış dokularının ne kadar inceltileceği (LARP_CARD_OVER_MOST). 7 GB altı GPU'larda varsayılan 3'tür ve kartın taşmayı bırakması için en yakın dokuları da bir seviye düşürür; 2 en yakın dokuları eskisi gibi tam bırakır.",
+  "Default (3 under 7 GB)": "Varsayılan (7 GB altında 3)",
+  "2: nearest whole": "2: en yakınlar tam",
+  "3: nearest a level lower": "3: en yakınlar bir seviye düşük",
+  "4: most": "4: en fazla"
 } satisfies Record<string, string>

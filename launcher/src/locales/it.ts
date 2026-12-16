@@ -1396,5 +1396,11 @@ export default {
   "Even Frame Pacing": "Ritmo dei fotogrammi uniforme",
   "Evens out frames that run below the frame cap, so a short frame waits for the average (LARP_EVEN_PACE). Can smooth frame generation. Off by default.": "Uniforma i fotogrammi sotto il limite, così uno breve attende la media (LARP_EVEN_PACE). Può rendere più fluida la generazione di fotogrammi. Disattivato per impostazione predefinita.",
   "Ray Tracing Off: Skipped Work": "Ray tracing disattivato: lavoro saltato",
-  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "Con il ray tracing disattivato, quale lavoro residuo sui raggi non viene eseguito (LARP_RT_OFF_SKIP). Il predefinito salta sonde e cache. Saltare sonde dello schermo o riflessi fa risparmiare tempo GPU, ma può lasciare luce o riflessi non aggiornati."
+  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "Con il ray tracing disattivato, quale lavoro residuo sui raggi non viene eseguito (LARP_RT_OFF_SKIP). Il predefinito salta sonde e cache. Saltare sonde dello schermo o riflessi fa risparmiare tempo GPU, ma può lasciare luce o riflessi non aggiornati.",
+  "Texture thinning when VRAM is full": "Riduzione delle texture con VRAM piena",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Quanto vengono ridotte le texture in streaming quando la GPU supera il suo obiettivo di memoria o riversa nella RAM di sistema (LARP_CARD_OVER_MOST). Il predefinito è 3 sulle GPU sotto i 7 GB, che abbassa di un livello anche le texture più vicine così la scheda smette di riversare; 2 mantiene intatte le più vicine, come prima.",
+  "Default (3 under 7 GB)": "Predefinito (3 sotto 7 GB)",
+  "2: nearest whole": "2: vicine intatte",
+  "3: nearest a level lower": "3: vicine un livello sotto",
+  "4: most": "4: massimo"
 } satisfies Record<string, string>

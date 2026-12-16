@@ -1396,5 +1396,11 @@ export default {
   "Even Frame Pacing": "Ritmo de quadros uniforme",
   "Evens out frames that run below the frame cap, so a short frame waits for the average (LARP_EVEN_PACE). Can smooth frame generation. Off by default.": "Uniformiza os quadros abaixo do limite, então um quadro curto espera pela média (LARP_EVEN_PACE). Pode suavizar a geração de quadros. Desligado por padrão.",
   "Ray Tracing Off: Skipped Work": "Ray tracing desligado: trabalho ignorado",
-  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "Com o ray tracing desligado, qual trabalho de raios restante não é executado (LARP_RT_OFF_SKIP). O padrão ignora sondas e cache. Ignorar sondas de tela ou reflexos poupa tempo de GPU, mas pode deixar luz ou reflexos desatualizados."
+  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "Com o ray tracing desligado, qual trabalho de raios restante não é executado (LARP_RT_OFF_SKIP). O padrão ignora sondas e cache. Ignorar sondas de tela ou reflexos poupa tempo de GPU, mas pode deixar luz ou reflexos desatualizados.",
+  "Texture thinning when VRAM is full": "Redução de texturas com a VRAM cheia",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Quanto as texturas em streaming são reduzidas enquanto a GPU passa da meta de memória ou transborda para a RAM do sistema (LARP_CARD_OVER_MOST). O padrão é 3 em GPUs com menos de 7 GB, que também baixa um nível as texturas mais próximas para a placa parar de transbordar; 2 mantém as mais próximas inteiras, como antes.",
+  "Default (3 under 7 GB)": "Padrão (3 abaixo de 7 GB)",
+  "2: nearest whole": "2: próximas inteiras",
+  "3: nearest a level lower": "3: próximas um nível abaixo",
+  "4: most": "4: máximo"
 } satisfies Record<string, string>

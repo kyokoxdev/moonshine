@@ -1396,5 +1396,11 @@ export default {
   "Even Frame Pacing": "Ritmo de fotogramas uniforme",
   "Evens out frames that run below the frame cap, so a short frame waits for the average (LARP_EVEN_PACE). Can smooth frame generation. Off by default.": "Iguala los fotogramas que van por debajo del límite, de modo que uno corto espera a la media (LARP_EVEN_PACE). Puede suavizar la generación de fotogramas. Desactivado por defecto.",
   "Ray Tracing Off: Skipped Work": "Trazado de rayos desactivado: trabajo omitido",
-  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "Con el trazado de rayos desactivado, qué trabajo de rayos restante no se ejecuta (LARP_RT_OFF_SKIP). Por defecto omite sondas y caché. Omitir sondas de pantalla o reflejos ahorra tiempo de GPU, pero puede dejar luz o reflejos desfasados."
+  "With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.": "Con el trazado de rayos desactivado, qué trabajo de rayos restante no se ejecuta (LARP_RT_OFF_SKIP). Por defecto omite sondas y caché. Omitir sondas de pantalla o reflejos ahorra tiempo de GPU, pero puede dejar luz o reflejos desfasados.",
+  "Texture thinning when VRAM is full": "Reducción de texturas con la VRAM llena",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Cuánto se reducen las texturas en streaming cuando la GPU supera su objetivo de memoria o desborda a la RAM del sistema (LARP_CARD_OVER_MOST). Por defecto es 3 en GPU de menos de 7 GB, lo que también baja un nivel las texturas más cercanas para que la tarjeta deje de desbordar; 2 mantiene completas las más cercanas, como antes.",
+  "Default (3 under 7 GB)": "Predeterminado (3 con menos de 7 GB)",
+  "2: nearest whole": "2: cercanas completas",
+  "3: nearest a level lower": "3: cercanas un nivel menos",
+  "4: most": "4: máximo"
 } satisfies Record<string, string>
