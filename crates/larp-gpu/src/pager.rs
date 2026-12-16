@@ -137,12 +137,30 @@ fn warm_cap_for_headroom(headroom: Option<u64>) -> u64 {
     }
 }
 
+// Keep the pre-0.7.4 default on small hosts. Plenty of commit headroom
+// (e.g. a large page file) does not imply plenty of physical RAM.
+fn warm_limit(explicit_mb: Option<u64>, physical_bytes: Option<u64>) -> u64 {
+    match explicit_mb {
+        Some(mb) => mb.saturating_mul(1 << 20),
+        None if physical_bytes.is_some_and(|n| n <= 16 << 30) => 64 << 20,
+        None => WARM_CAP_NORMAL,
+    }
+}
+
 fn configured_warm_cap() -> u64 {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
     static LIMIT: OnceLock<u64> = OnceLock::new();
     *LIMIT.get_or_init(|| {
-        std::env::var("LARP_ARENA_KEEP").ok()
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .map_or(WARM_CAP_NORMAL, |mb| mb.saturating_mul(1 << 20))
+        let explicit = std::env::var("LARP_ARENA_KEEP").ok().and_then(|v| v.trim().parse().ok());
+        let mut status = MEMORYSTATUSEX {
+            dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: dwLength describes the writable structure. Sample once, outside the pager locks.
+        let physical = (unsafe { GlobalMemoryStatusEx(&mut status) } != 0)
+            .then_some(status.ullTotalPhys);
+        warm_limit(explicit, physical)
     })
 }
 
@@ -1353,7 +1371,15 @@ impl<const N: usize> FreeSignal<N> {
     }
 
     fn epoch(&self, idx: usize) -> u64 {
-        self.generations[idx].load(Ordering::Acquire)
+        self.load_epoch(idx, Ordering::Acquire)
+    }
+
+    // The last size can only be satisfied by a release covering every size.
+    // Use its counter for those releases, and the earlier counters for
+    // partial releases. Each applicable release increments exactly one term.
+    fn load_epoch(&self, idx: usize, order: Ordering) -> u64 {
+        let all = self.generations[N - 1].load(order);
+        if idx == N - 1 { all } else { all.wrapping_add(self.generations[idx].load(order)) }
     }
 
     fn notify_up_to(&self, count: usize) {
@@ -1361,7 +1387,11 @@ impl<const N: usize> FreeSignal<N> {
         if limit == 0 {
             return;
         }
-        for g in &self.generations[..limit] {
+        // A full release already advances every smaller-size epoch through
+        // the shared last-size counter. Incrementing the smaller counters as
+        // well would count that release twice for every partial-size waiter.
+        let first = if limit == N { N - 1 } else { 0 };
+        for g in &self.generations[first..limit] {
             g.fetch_add(1, Ordering::SeqCst);
         }
         if self.waiters[..limit].iter().any(|w| w.load(Ordering::SeqCst) != 0) {
@@ -1380,12 +1410,12 @@ impl<const N: usize> FreeSignal<N> {
     ) {
         let guard = self.wait.0.lock().unwrap_or_else(|e| e.into_inner());
         let waiter = WaiterGuard::enter(&self.waiters[idx]);
-        if self.generations[idx].load(Ordering::SeqCst) == epoch {
+        if self.load_epoch(idx, Ordering::SeqCst) == epoch {
             on_enter_wait();
             let (guard, _) = self
                 .wait
                 .1
-                .wait_timeout_while(guard, backoff, |_| self.generations[idx].load(Ordering::Acquire) == epoch)
+                .wait_timeout_while(guard, backoff, |_| self.epoch(idx) == epoch)
                 .unwrap_or_else(|e| e.into_inner());
             drop(waiter);
             drop(guard);
@@ -2616,6 +2646,69 @@ mod tests {
     }
 
     #[test]
+    fn small_hosts_keep_a_smaller_warm_pool_unless_overridden() {
+        let small = Some(16 << 30);
+        assert_eq!(warm_limit(None, Some(8 << 30)), 64 << 20);
+        assert_eq!(warm_limit(None, small), 64 << 20);
+        assert_eq!(warm_limit(None, Some((16 << 30) + 1)), WARM_CAP_NORMAL);
+        assert_eq!(warm_limit(None, None), WARM_CAP_NORMAL);
+        for mb in [0, 32, 256, 512] {
+            assert_eq!(warm_limit(Some(mb), small), mb << 20);
+        }
+        assert_eq!(warm_limit(Some(u64::MAX), small), u64::MAX);
+    }
+
+    #[test]
+    fn small_host_configured_cap_reads_windows_memory_and_override() {
+        use windows_sys::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
+
+        // The limit is cached for the process. Give each case a fresh OnceLock
+        // without changing the environment of other tests.
+        const EXPECTED: &str = "TEST_EXPECTED_WARM_CAP";
+        if let Ok(expected) = std::env::var(EXPECTED) {
+            assert_eq!(configured_warm_cap(), expected.parse::<u64>().unwrap());
+            return;
+        }
+
+        // Check the production GlobalMemoryStatusEx path against a separate
+        // Windows source of total RAM, independent of free RAM and page files.
+        let mut info = PERFORMANCE_INFORMATION::default();
+        let size = size_of::<PERFORMANCE_INFORMATION>() as u32;
+        // SAFETY: info is writable and size is its size in bytes.
+        assert_ne!(unsafe { GetPerformanceInfo(&mut info, size) }, 0);
+        let bytes = info.PhysicalTotal as u64 * info.PageSize as u64;
+        assert!(bytes > 0);
+        let default = if bytes <= 16 << 30 { 64 << 20 } else { WARM_CAP_NORMAL };
+        for (setting, expected) in [(None, default), (Some("invalid"), default), (Some(" 32 "), 32 << 20)] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args(["--exact", std::thread::current().name().unwrap()])
+                .env(EXPECTED, expected.to_string())
+                .env_remove("LARP_ARENA_KEEP");
+            if let Some(value) = setting {
+                child.env("LARP_ARENA_KEEP", value);
+            }
+            assert!(child.status().unwrap().success(), "LARP_ARENA_KEEP={setting:?}");
+        }
+    }
+
+    #[test]
+    fn small_host_evicts_pages_above_64_mib_even_with_plenty_of_commit() {
+        let mut pool = WarmPool::default();
+        let mut pending = Vec::new();
+        // Two 64 MiB blocks, oldest first.
+        pool.push(0, 10, 1024);
+        pool.push(1024, 10, 1024);
+        let limit = warm_limit(None, Some(16 << 30));
+        pool.evict_over(warm_cap_for_headroom(Some(15 << 30)).min(limit), &mut pending);
+        assert_eq!(pool.bytes, 64 << 20);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].page, 0);
+        pool.evict_over(warm_cap_for_headroom(Some(1 << 30)).min(limit), &mut pending);
+        assert_eq!(pool.bytes, 0);
+        assert_eq!(pending.len(), 2);
+    }
+
+    #[test]
     fn warm_cap_scales_with_system_commit_headroom() {
         assert_eq!(warm_cap_for_headroom(None), WARM_CAP_NORMAL);
         assert_eq!(warm_cap_for_headroom(Some(16 << 30)), WARM_CAP_NORMAL);
@@ -3352,6 +3445,55 @@ mod tests {
         backoff_refusal_with(RefusalKind::Budget, Duration::from_millis(60));
         let waited = wait_start.elapsed();
         assert!(waited >= Duration::from_millis(35), "timeout path must park until backoff expires (waited {waited:?})");
+        assert_all_waiters_zero();
+    }
+
+    #[test]
+    fn partial_and_full_releases_advance_exactly_the_eligible_sizes() {
+        let signal = FreeSignal::<MAX_REUSABLE_SLOTS>::new();
+        let mut expected = [0u64; MAX_REUSABLE_SLOTS];
+        for n in (0..=MAX_REUSABLE_SLOTS + 1).chain((0..=MAX_REUSABLE_SLOTS).rev()) {
+            signal.notify_up_to(n);
+            for (idx, value) in expected.iter_mut().enumerate() {
+                *value += u64::from(idx < n);
+                assert_eq!(signal.epoch(idx), *value);
+            }
+        }
+    }
+
+    #[test]
+    fn concurrent_partial_and_full_releases_keep_their_counts() {
+        let signal = FreeSignal::<MAX_REUSABLE_SLOTS>::new();
+        std::thread::scope(|scope| {
+            for size in [1, 7, 14, 15, 15] {
+                let s = &signal;
+                scope.spawn(move || {
+                    for _ in 0..4096 {
+                        s.notify_up_to(size);
+                    }
+                });
+            }
+        });
+        for idx in 0..MAX_REUSABLE_SLOTS {
+            let count = [1, 7, 14, 15, 15].iter().filter(|&&size| size > idx).count();
+            assert_eq!(signal.epoch(idx), 4096 * count as u64);
+        }
+    }
+
+    #[test]
+    fn budget_release_wakes_small_and_large_slot_waiters() {
+        let _serial = TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let kinds = [
+            RefusalKind::CpuSlots(1),
+            RefusalKind::CpuSlots(15),
+            RefusalKind::GpuSlots(7),
+            RefusalKind::GpuSlots(15),
+        ];
+        let waiters = kinds.map(|kind| spawn_parked_waiter(kind, Duration::from_secs(5)));
+        notify_freed(true, FreedSlots::default());
+        for waiter in waiters {
+            assert!(waiter.join() < Duration::from_secs(2));
+        }
         assert_all_waiters_zero();
     }
 

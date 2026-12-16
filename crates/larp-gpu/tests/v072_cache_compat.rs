@@ -98,11 +98,12 @@ fn translation_inputs() {
     // build() hashes both the translator and shader_cache.rs itself.
     // Moved on purpose since v0.7.2, so cached translations are made again once:
     // LARP_PINGPONG_EXCHANGE is off by default (#2789), and promoted constant
-    // buffers are read at rows NVIDIA's driver cannot know (#2396).
+    // buffers are read at rows NVIDIA's driver cannot know (#2396). Repeated
+    // discards are dropped too (#2512).
     pin(
         "translator",
         larp_shader::sources().iter().copied().chain([SHADER]),
-        "3b9ccb80e803096a5b374dce143f7c351bfd8a64dc87b9bccffc15bfd361d7f9",
+        "b0e64ba0d93a99ae4cfce672cb755b52d15fe3bd8da11b6469a77281bb142ebe",
     );
     // Per-program rules are deliberately excluded from sources().
     let src = repo().join("crates/larp-shader/src/emit");
@@ -118,7 +119,7 @@ fn translation_inputs() {
     pin(
         "per-program rules",
         rules,
-        "898772a691410a2ce5cb5b6f1a71c9db34112bf012cab12c413baccec665b071",
+        "3aa8e917d88ed54c5b07ef2c7debeca6c1c5a54597f4ccf42a638905d189aa4f",
     );
 }
 
@@ -165,7 +166,8 @@ fn pipeline_keys() {
     // root even before the first root parameter is pushed. Start at fn build(
     // because HostPipeline::new intentionally routes only the two NVIDIA
     // sun-tile compute shaders to lean=true without altering fn build or any
-    // other pipeline's root signature or blob key.
+    // other pipeline's root signature or blob key. Moved since v0.7.2 only by
+    // run-time fields of HostPipeline (first bind, VRS, ray tracing off).
     pin(
         "root signature and blob inputs",
         [
@@ -174,7 +176,7 @@ fn pipeline_keys() {
             section(HOST, "fn build(", "let make = |desc:"),
             section(HOST, "fn code_bytes", "\n#[cfg(test)]"),
         ],
-        "2db24ab6b9c578f2bef43044a744bf9f8885f3d6af634f52947f96402f68a82c",
+        "68b75bce999b544f2dfe3dfb29943e75c8d09028d23188851c3636aa39a2f227",
     );
     // Include the conversion both to and from sampler words, as well as
     // the ordered table and the places appended to the serialized root.
@@ -223,7 +225,7 @@ fn replacement_inputs() {
             section(build, "fn compile(", "fn stage_replacements(").to_owned(),
             section(build, "fn replacements()", "compile_pending(jobs,").to_owned(),
         ]),
-        "051bc2259ba6bf6cc606f3bbad8df2905b516d62534e83bbc5e7d14d047ce944",
+        "0119ca7b37b5bef97ca6e5a28ca9c8d1adcfcb0b477896babc721bd6eec1c90d",
     );
 }
 
