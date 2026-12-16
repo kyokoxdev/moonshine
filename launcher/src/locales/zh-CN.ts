@@ -1557,5 +1557,19 @@ export default {
   "Max Anisotropic Filtering": "最大各向异性过滤",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "限制游戏纹理的各向异性过滤 (LARP_MAX_ANISO)。4 可在 4 GB 显卡上节省显存带宽，画面差异很小；留空则保持游戏的 16x。",
   "Ray Tracing": "光线追踪",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "关闭时不构建光线追踪结构 (LARP_RT=off)，并用低开销的替代光照补上缺失的反弹光和反射 (LARP_AMBIENT*)。实验性：适用于开启光线追踪时显存或时间不足的 4 GB 显卡。"
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "关闭时不构建光线追踪结构 (LARP_RT=off)，并用低开销的替代光照补上缺失的反弹光和反射 (LARP_AMBIENT*)。实验性：适用于开启光线追踪时显存或时间不足的 4 GB 显卡。",
+  "Default (16x)": "默认 (16x)",
+  "8x": "8x",
+  "4x": "4x",
+  "2x": "2x",
+  "Hardware (default)": "硬件 (默认)",
+  "Off + stand-in lighting (experimental)": "关闭 + 替代光照 (实验性)",
+  "Stops trees and bushes fading in close. Higher draws them further out but costs FPS.": "防止树木和灌木在近处才淡入。数值越高绘制越远，但会降低 FPS。",
+  "Move the existing shader cache to another folder or drive": "将现有着色器缓存移动到其他文件夹或驱动器",
+  "Move cache…": "移动缓存…",
+  "Move the shader cache to": "将着色器缓存移动到",
+  "Moving the shader cache. This can take a few minutes…": "正在移动着色器缓存，可能需要几分钟…",
+  "Shader cache moved to {0}": "着色器缓存已移动到 {0}",
+  "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "着色器缓存已移动到 {0}。{1} 中的部分文件无法删除，请手动删除。",
+  "Tree fix": "树木修复"
 } satisfies Record<string, string>

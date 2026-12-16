@@ -1573,5 +1573,19 @@ export default {
   "Max Anisotropic Filtering": "최대 비등방성 필터링",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "게임 텍스처의 비등방성 필터링을 제한합니다 (LARP_MAX_ANISO). 4는 4 GB GPU에서 눈에 띄는 차이 없이 메모리 대역폭을 절약합니다. 비워 두면 게임의 16x를 유지합니다.",
   "Ray Tracing": "레이 트레이싱",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "끄면 레이 트레이싱 구조를 만들지 않고 (LARP_RT=off) 빠진 간접광과 반사를 가벼운 대체 조명으로 채웁니다 (LARP_AMBIENT*). 실험적: 레이 트레이싱을 켜면 메모리나 시간이 부족한 4 GB GPU용."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "끄면 레이 트레이싱 구조를 만들지 않고 (LARP_RT=off) 빠진 간접광과 반사를 가벼운 대체 조명으로 채웁니다 (LARP_AMBIENT*). 실험적: 레이 트레이싱을 켜면 메모리나 시간이 부족한 4 GB GPU용.",
+  "Default (16x)": "기본값 (16x)",
+  "8x": "8x",
+  "4x": "4x",
+  "2x": "2x",
+  "Hardware (default)": "하드웨어 (기본값)",
+  "Off + stand-in lighting (experimental)": "끄기 + 대체 조명 (실험적)",
+  "Stops trees and bushes fading in close. Higher draws them further out but costs FPS.": "나무와 덤불이 가까이에서 나타나는 것을 막습니다. 높을수록 더 멀리 그리지만 FPS가 줄어듭니다.",
+  "Move the existing shader cache to another folder or drive": "기존 셰이더 캐시를 다른 폴더나 드라이브로 옮깁니다",
+  "Move cache…": "캐시 이동…",
+  "Move the shader cache to": "셰이더 캐시를 옮길 위치",
+  "Moving the shader cache. This can take a few minutes…": "셰이더 캐시를 옮기는 중입니다. 몇 분 걸릴 수 있습니다…",
+  "Shader cache moved to {0}": "셰이더 캐시를 {0}(으)로 옮겼습니다",
+  "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "셰이더 캐시를 {0}(으)로 옮겼습니다. {1}의 일부 파일을 지우지 못했으니 직접 삭제하세요.",
+  "Tree fix": "나무 수정"
 } satisfies Record<string, string>

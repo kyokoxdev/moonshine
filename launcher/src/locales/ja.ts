@@ -1518,5 +1518,19 @@ export default {
   "{0}. VODKA is tuned and tested on NVIDIA only.": "{0}。VODKA は NVIDIA でのみ調整とテストを行っています。",
   "{0}. VODKA is tuned and tested on NVIDIA only; AMD cards often crash in the shader compiler. LarpCity has a separate AMD build.": "{0}。VODKA は NVIDIA でのみ調整とテストを行っています。AMD のカードはシェーダーコンパイラーでクラッシュすることがよくあります。LarpCity には AMD 向けの別ビルドがあります。",
   "{0}/{1} runtimes verified": "{0}/{1} ランタイム検証済み",
-  "Press F9 in game for the performance overlay.": "ゲーム中に F9 を押すとパフォーマンスオーバーレイを表示します。"
+  "Press F9 in game for the performance overlay.": "ゲーム中に F9 を押すとパフォーマンスオーバーレイを表示します。",
+  "Default (16x)": "既定 (16x)",
+  "8x": "8x",
+  "4x": "4x",
+  "2x": "2x",
+  "Hardware (default)": "ハードウェア (既定)",
+  "Off + stand-in lighting (experimental)": "オフ + 代替ライティング (実験的)",
+  "Stops trees and bushes fading in close. Higher draws them further out but costs FPS.": "木や茂みが近くで現れるのを防ぎます。高くすると遠くまで描画されますが FPS が下がります。",
+  "Move the existing shader cache to another folder or drive": "既存のシェーダーキャッシュを別のフォルダーやドライブに移動します",
+  "Move cache…": "キャッシュを移動…",
+  "Move the shader cache to": "シェーダーキャッシュの移動先",
+  "Moving the shader cache. This can take a few minutes…": "シェーダーキャッシュを移動しています。数分かかることがあります…",
+  "Shader cache moved to {0}": "シェーダーキャッシュを {0} に移動しました",
+  "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "シェーダーキャッシュを {0} に移動しました。{1} の一部のファイルを削除できなかったので、手動で削除してください。",
+  "Tree fix": "樹木の修正"
 } satisfies Record<string, string>

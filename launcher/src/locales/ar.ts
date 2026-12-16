@@ -1360,5 +1360,19 @@ export default {
   "Max Anisotropic Filtering": "أقصى ترشيح متباين الخواص",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "يحدّ من الترشيح متباين الخواص لخامات اللعبة (LARP_MAX_ANISO). القيمة 4 توفّر عرض نطاق الذاكرة على بطاقات 4 GB مع فرق مرئي طفيف؛ تركه فارغًا يُبقي قيمة اللعبة 16x.",
   "Ray Tracing": "تتبّع الأشعة",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "الإيقاف لا يبني هياكل تتبّع الأشعة (LARP_RT=off) ويملأ الإضاءة المرتدة والانعكاسات المفقودة ببديل خفيف (LARP_AMBIENT*). تجريبي: لبطاقات 4 GB التي تنفد ذاكرتها أو وقتها مع تشغيل تتبّع الأشعة."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "الإيقاف لا يبني هياكل تتبّع الأشعة (LARP_RT=off) ويملأ الإضاءة المرتدة والانعكاسات المفقودة ببديل خفيف (LARP_AMBIENT*). تجريبي: لبطاقات 4 GB التي تنفد ذاكرتها أو وقتها مع تشغيل تتبّع الأشعة.",
+  "Default (16x)": "الافتراضي (16x)",
+  "8x": "8x",
+  "4x": "4x",
+  "2x": "2x",
+  "Hardware (default)": "العتاد (الافتراضي)",
+  "Off + stand-in lighting (experimental)": "متوقف + إضاءة بديلة (تجريبي)",
+  "Stops trees and bushes fading in close. Higher draws them further out but costs FPS.": "يمنع ظهور الأشجار والشجيرات تدريجيًا عن قرب. القيمة الأعلى ترسمها أبعد لكنها تكلف إطارات.",
+  "Move the existing shader cache to another folder or drive": "انقل ذاكرة التظليل المؤقتة الحالية إلى مجلد أو قرص آخر",
+  "Move cache…": "نقل الذاكرة المؤقتة…",
+  "Move the shader cache to": "نقل ذاكرة التظليل المؤقتة إلى",
+  "Moving the shader cache. This can take a few minutes…": "جارٍ نقل ذاكرة التظليل المؤقتة. قد يستغرق ذلك بضع دقائق…",
+  "Shader cache moved to {0}": "تم نقل ذاكرة التظليل المؤقتة إلى {0}",
+  "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "تم نقل ذاكرة التظليل المؤقتة إلى {0}. تعذر حذف بعض الملفات في {1}؛ احذفها يدويًا.",
+  "Tree fix": "إصلاح الأشجار"
 } satisfies Record<string, string>
