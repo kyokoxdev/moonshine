@@ -596,6 +596,14 @@ pub(crate) struct State {
     index: IndexView,
     /// Bound render target and depth resources, for their host states.
     targets: Vec<usize>,
+    /// A bound target is 3840 x 2160, the interface plane (`LARP_VRS`
+    /// keeps it at full rate, `crate::vrs`).
+    target_is_ui_4k: bool,
+    /// A bound target has more than one sample (full rate under `LARP_VRS`).
+    target_msaa: bool,
+    /// The shading rate the title asked for and the one set on the host
+    /// list (`crate::vrs`).
+    vrs: crate::vrs::VrsTracker,
     depth: usize,
     /// The bound targets as one number, for the zones of the card's time
     /// (`crate::cardzones::mark`): another set, another zone.
@@ -4163,6 +4171,9 @@ impl State {
             vertex,
             index,
             targets,
+            target_is_ui_4k,
+            target_msaa,
+            vrs,
             depth,
             targets_key,
             depth_state,
@@ -4255,6 +4266,9 @@ impl State {
         *vertex = [VertexView::default(); 32];
         *index = IndexView::default();
         targets.reuse();
+        *target_is_ui_4k = false;
+        *target_msaa = false;
+        *vrs = crate::vrs::VrsTracker::default();
         *depth = 0;
         *targets_key = 0;
         *depth_state = 0;
@@ -4496,6 +4510,34 @@ impl State {
                 self.quad_unused = true;
             }
             quad_value_seen(mask);
+        }
+    }
+
+    /// Slot 124 (vt+0x3e0): the title's `RSSetShadingRate` (`LARP_VRS`).
+    pub(crate) fn set_shading_rate(&mut self, base: u32, combiners: [u32; 2]) {
+        self.vrs.set_title(base, combiners);
+    }
+
+    fn emit_shading_rate(list: &HostList, rate: (u32, [u32; 2])) {
+        crate::vrs::emit(&list.list7, rate);
+    }
+
+    /// Before a graphics draw: the shading rate `LARP_VRS` picks for it set
+    /// on the host list when it differs from the one set there.
+    fn apply_shading_rate(&mut self, list: &HostList, p: &HostPipeline) {
+        let mode = crate::vrs::mode();
+        if mode == crate::vrs::VrsMode::Off {
+            return;
+        }
+        let tier = crate::vrs::device_vrs_tier();
+        if tier == 0 {
+            return;
+        }
+        let partial_quad = self.quad_mask.is_some() && !matches!(self.quad_class(p), Quad::Whole);
+        let draw_unsafe =
+            p.vrs_pso_unsafe || partial_quad || self.target_is_ui_4k || self.target_msaa || self.targets.is_empty();
+        if let Some(rate) = self.vrs.resolve_for_draw_tier(mode, tier, draw_unsafe, p.vrs_blended, p.vrs_opaque) {
+            Self::emit_shading_rate(list, rate);
         }
     }
 
@@ -4765,6 +4807,8 @@ impl State {
         CELLS_READ.with(|c| c.set((0, 0, 0)));
         self.targets_noted = None;
         self.targets.clear();
+        self.target_is_ui_4k = false;
+        self.target_msaa = false;
         self.half_target = false;
         let mut rtvs = std::mem::take(&mut self.scratch.rtvs);
         rtvs.clear();
@@ -4796,6 +4840,12 @@ impl State {
             }
             if self.targets.is_empty() {
                 self.half_target = crate::ui_half::is_halved(texture);
+            }
+            if crate::vrs::mode() != crate::vrs::VrsMode::Off
+                && let Some((w, h, samples)) = crate::resource::target_info(record.resource)
+            {
+                self.target_is_ui_4k |= w == 3840 && h == 2160;
+                self.target_msaa |= samples > 1;
             }
             self.targets.push(record.resource as usize);
             #[cfg(feature = "diagnostics")]
@@ -4927,6 +4977,8 @@ impl State {
     /// setup cost.
     pub(crate) fn replay(&mut self, list: &HostList) {
         crate::cardzones::own(list, crate::cardzones::START);
+        // A new host list starts at the full rate.
+        self.vrs.on_host_list_cut();
         self.part += 1;
         self.place_slab.clear();
         self.promoted_stage_cache.invalidate();
@@ -5428,9 +5480,12 @@ impl State {
         // (`HostList::twin_out`) left the list with state of its own.
         if list.pass_state_left() {
             self.mark_replay_needed(true);
+            // The pass left the list at the full rate (`HostList::twin_out`).
+            self.vrs.on_host_list_cut();
         }
         if !compute {
             self.flush_replay(list);
+            self.apply_shading_rate(list, p);
         }
         if compute || crate::cardzones::draws_by_pipeline() {
             crate::cardzones::mark(list, p.pso.as_raw() as u64, || crate::cardzones::pipeline(p));

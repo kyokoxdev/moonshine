@@ -13390,6 +13390,11 @@ impl HostList {
             }
             crate::barriers::record_textures(&self.list, &[write]);
             self.own_use(plane, PIXEL_SHADER_RESOURCE);
+            // The pass draws at the full rate (`LARP_VRS`); the next title
+            // draw sets its own again (`crate::draw::State::bind`).
+            if crate::vrs::mode() != crate::vrs::VrsMode::Off && crate::vrs::device_vrs_tier() != 0 {
+                crate::vrs::emit(&self.list7, crate::vrs::DEFAULT_SHADING_RATE);
+            }
             record_plane_pass(range, &self.list, &depth.texture, &plane.texture);
             self.own_use(plane, UNORDERED_ACCESS);
             crate::barriers::record_textures(&self.list, &[back]);
