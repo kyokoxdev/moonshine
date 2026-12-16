@@ -1384,6 +1384,8 @@ export default {
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Begrenzt die anisotrope Filterung der Texturen des Spiels (LARP_MAX_ANISO). 4 spart auf GPUs mit 4 GB Speicherbandbreite bei kaum sichtbarem Unterschied; leer behält die 16x des Spiels.",
   "Ray Tracing": "Raytracing",
   "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Aus baut keine Raytracing-Strukturen (LARP_RT=off) und ersetzt fehlendes indirektes Licht und Spiegelungen durch einen günstigen Ersatz (LARP_AMBIENT*). Experimentell: für GPUs mit 4 GB, denen mit Raytracing Speicher oder Zeit fehlt.",
+  "NVIDIA material flicker fix": "NVIDIA-Fix für flackernde Materialien",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Verhindert, dass Kleidung, Schilder und andere Materialien auf NVIDIA-GPUs zwischen zwei Looks flackern (LARP_PROMOTED_ROW_ZERO). Ausschalten liest Shader-Konstanten wie bisher. Eine Änderung baut übersetzte Shader neu.",
   "Default (16x)": "Standard (16x)",
   "8x": "8x",
   "4x": "4x",
