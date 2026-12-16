@@ -1718,7 +1718,8 @@ mod tests {
         assert!(def.label.len() < usize::from(VALUE_AT - LABEL_AT));
         for (profile, label) in [
             (Console::SeriesX, "default (performance)"),
-            (Console::SeriesS, "default (quality)"),
+            // Performance on a card under 5 GB.
+            (Console::SeriesS, if larp_gpu::dlss::auto_scale(Console::SeriesS) == 0.5 { "default (performance)" } else { "default (quality)" }),
             (Console::SeriesX, "default (performance)"),
         ] {
             console::set(profile);

@@ -2457,6 +2457,8 @@ mod tests {
             for console in [Console::SeriesX, Console::SeriesS, Console::SeriesX] {
                 crate::console::set(console);
                 let series_s = console == Console::SeriesS;
+                // A card under 5 GB keeps Performance on Series S too.
+                let auto = super::auto_scale(console);
                 // Supply an available backend without loading a vendor runtime.
                 let take = || {
                     let selection = request_for(console, backend, ASKED_SCALE.load(Relaxed), Some((1920, 1080)));
@@ -2464,9 +2466,9 @@ mod tests {
                     TAKEN.store(selection, Relaxed);
                     f32::from_bits(selection as u32)
                 };
-                assert_eq!(take(), if series_s { QUALITY } else { 0.5 });
+                assert_eq!(take(), auto);
                 let (w, h, expected) = if series_s {
-                    (1920, 1080, (1280, 720))
+                    (1920, 1080, if auto == QUALITY { (1280, 720) } else { (960, 544) })
                 } else {
                     (3840, 2160, (1920, 1088))
                 };
@@ -2482,7 +2484,7 @@ mod tests {
                     assert_eq!(take(), 1.0);
                 }
                 ask_scale(None);
-                assert_eq!(take(), if series_s { QUALITY } else { 0.5 });
+                assert_eq!(take(), auto);
                 assert_eq!(render_size(w, h), expected);
             }
         }
