@@ -1518,5 +1518,11 @@ export default {
   "{0}. VODKA is tuned and tested on NVIDIA only.": "{0}。VODKA は NVIDIA でのみ調整とテストを行っています。",
   "{0}. VODKA is tuned and tested on NVIDIA only; AMD cards often crash in the shader compiler. LarpCity has a separate AMD build.": "{0}。VODKA は NVIDIA でのみ調整とテストを行っています。AMD のカードはシェーダーコンパイラーでクラッシュすることがよくあります。LarpCity には AMD 向けの別ビルドがあります。",
   "{0}/{1} runtimes verified": "{0}/{1} ランタイム検証済み",
-  "Press F9 in game for the performance overlay.": "ゲーム中に F9 を押すとパフォーマンスオーバーレイを表示します。"
+  "Press F9 in game for the performance overlay.": "ゲーム中に F9 を押すとパフォーマンスオーバーレイを表示します。",
+  "Texture thinning when VRAM is full": "VRAM 不足時のテクスチャ間引き",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "GPU がメモリ目標を超えたりシステム RAM にあふれたりしている間、ストリーミングテクスチャをどこまで間引くか (LARP_CARD_OVER_MOST)。7 GB 未満の GPU では既定が 3 で、最も近いテクスチャも 1 段階下げてあふれを止めます。2 は以前どおり最も近いテクスチャをそのまま保ちます。",
+  "Default (3 under 7 GB)": "既定 (7 GB 未満は 3)",
+  "2: nearest whole": "2: 近くはそのまま",
+  "3: nearest a level lower": "3: 近くも 1 段階下げる",
+  "4: most": "4: 最大"
 } satisfies Record<string, string>

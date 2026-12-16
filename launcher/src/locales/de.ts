@@ -1360,5 +1360,11 @@ export default {
   "Max Anisotropic Filtering": "Max. anisotrope Filterung",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Begrenzt die anisotrope Filterung der Texturen des Spiels (LARP_MAX_ANISO). 4 spart auf GPUs mit 4 GB Speicherbandbreite bei kaum sichtbarem Unterschied; leer behält die 16x des Spiels.",
   "Ray Tracing": "Raytracing",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Aus baut keine Raytracing-Strukturen (LARP_RT=off) und ersetzt fehlendes indirektes Licht und Spiegelungen durch einen günstigen Ersatz (LARP_AMBIENT*). Experimentell: für GPUs mit 4 GB, denen mit Raytracing Speicher oder Zeit fehlt."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Aus baut keine Raytracing-Strukturen (LARP_RT=off) und ersetzt fehlendes indirektes Licht und Spiegelungen durch einen günstigen Ersatz (LARP_AMBIENT*). Experimentell: für GPUs mit 4 GB, denen mit Raytracing Speicher oder Zeit fehlt.",
+  "Texture thinning when VRAM is full": "Texturausdünnung bei vollem VRAM",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Wie stark gestreamte Texturen ausgedünnt werden, während die GPU über ihrem Speicherziel liegt oder in den System-RAM auslagert (LARP_CARD_OVER_MOST). Standard ist 3 bei GPUs unter 7 GB; dabei sinken auch die nächsten Texturen um eine Stufe, damit die Karte nicht mehr auslagert. 2 lässt die nächsten Texturen wie bisher vollständig.",
+  "Default (3 under 7 GB)": "Standard (3 unter 7 GB)",
+  "2: nearest whole": "2: nächste vollständig",
+  "3: nearest a level lower": "3: nächste eine Stufe niedriger",
+  "4: most": "4: maximal"
 } satisfies Record<string, string>

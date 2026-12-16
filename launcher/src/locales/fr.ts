@@ -1599,5 +1599,11 @@ export default {
   "Max Anisotropic Filtering": "Filtrage anisotrope maximal",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Limite le filtrage anisotrope des textures du jeu (LARP_MAX_ANISO). 4 économise la bande passante mémoire sur les GPU de 4 Go avec peu de différence visible ; vide conserve le 16x du jeu.",
   "Ray Tracing": "Ray tracing",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Désactivé ne construit aucune structure de ray tracing (LARP_RT=off) et remplace la lumière indirecte et les reflets manquants par une approximation légère (LARP_AMBIENT*). Expérimental : pour les GPU de 4 Go qui manquent de mémoire ou de temps avec le ray tracing."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Désactivé ne construit aucune structure de ray tracing (LARP_RT=off) et remplace la lumière indirecte et les reflets manquants par une approximation légère (LARP_AMBIENT*). Expérimental : pour les GPU de 4 Go qui manquent de mémoire ou de temps avec le ray tracing.",
+  "Texture thinning when VRAM is full": "Allègement des textures quand la VRAM est pleine",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Degré d'allègement des textures en streaming quand le GPU dépasse sa cible mémoire ou déborde dans la RAM système (LARP_CARD_OVER_MOST). Par défaut 3 sur les GPU de moins de 7 Go, ce qui baisse aussi d'un niveau les textures les plus proches pour que la carte cesse de déborder ; 2 garde les plus proches intactes, comme avant.",
+  "Default (3 under 7 GB)": "Par défaut (3 sous 7 Go)",
+  "2: nearest whole": "2 : proches intactes",
+  "3: nearest a level lower": "3 : proches d'un niveau en dessous",
+  "4: most": "4 : maximum"
 } satisfies Record<string, string>

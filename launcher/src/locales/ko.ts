@@ -1573,5 +1573,11 @@ export default {
   "Max Anisotropic Filtering": "최대 비등방성 필터링",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "게임 텍스처의 비등방성 필터링을 제한합니다 (LARP_MAX_ANISO). 4는 4 GB GPU에서 눈에 띄는 차이 없이 메모리 대역폭을 절약합니다. 비워 두면 게임의 16x를 유지합니다.",
   "Ray Tracing": "레이 트레이싱",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "끄면 레이 트레이싱 구조를 만들지 않고 (LARP_RT=off) 빠진 간접광과 반사를 가벼운 대체 조명으로 채웁니다 (LARP_AMBIENT*). 실험적: 레이 트레이싱을 켜면 메모리나 시간이 부족한 4 GB GPU용."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "끄면 레이 트레이싱 구조를 만들지 않고 (LARP_RT=off) 빠진 간접광과 반사를 가벼운 대체 조명으로 채웁니다 (LARP_AMBIENT*). 실험적: 레이 트레이싱을 켜면 메모리나 시간이 부족한 4 GB GPU용.",
+  "Texture thinning when VRAM is full": "VRAM이 가득 찼을 때 텍스처 줄이기",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "GPU가 메모리 목표를 넘거나 시스템 RAM으로 넘칠 때 스트리밍 텍스처를 얼마나 줄일지 (LARP_CARD_OVER_MOST). 7GB 미만 GPU에서는 기본값이 3이며, 가장 가까운 텍스처도 한 단계 낮춰 넘침을 멈춥니다. 2는 예전처럼 가장 가까운 텍스처를 그대로 둡니다.",
+  "Default (3 under 7 GB)": "기본값 (7GB 미만은 3)",
+  "2: nearest whole": "2: 가까운 것은 그대로",
+  "3: nearest a level lower": "3: 가까운 것도 한 단계 낮춤",
+  "4: most": "4: 최대"
 } satisfies Record<string, string>

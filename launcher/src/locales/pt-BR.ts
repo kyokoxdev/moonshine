@@ -1360,5 +1360,11 @@ export default {
   "Max Anisotropic Filtering": "Filtragem anisotrópica máxima",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Limita a filtragem anisotrópica das texturas do jogo (LARP_MAX_ANISO). 4 economiza largura de banda de memória em GPUs de 4 GB com pouca diferença visível; vazio mantém o 16x do jogo.",
   "Ray Tracing": "Ray tracing",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Desligado não cria estruturas de ray tracing (LARP_RT=off) e substitui a luz rebatida e os reflexos ausentes por uma aproximação leve (LARP_AMBIENT*). Experimental: para GPUs de 4 GB que ficam sem memória ou tempo com o ray tracing ligado."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Desligado não cria estruturas de ray tracing (LARP_RT=off) e substitui a luz rebatida e os reflexos ausentes por uma aproximação leve (LARP_AMBIENT*). Experimental: para GPUs de 4 GB que ficam sem memória ou tempo com o ray tracing ligado.",
+  "Texture thinning when VRAM is full": "Redução de texturas com a VRAM cheia",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Quanto as texturas em streaming são reduzidas enquanto a GPU passa da meta de memória ou transborda para a RAM do sistema (LARP_CARD_OVER_MOST). O padrão é 3 em GPUs com menos de 7 GB, que também baixa um nível as texturas mais próximas para a placa parar de transbordar; 2 mantém as mais próximas inteiras, como antes.",
+  "Default (3 under 7 GB)": "Padrão (3 abaixo de 7 GB)",
+  "2: nearest whole": "2: próximas inteiras",
+  "3: nearest a level lower": "3: próximas um nível abaixo",
+  "4: most": "4: máximo"
 } satisfies Record<string, string>
