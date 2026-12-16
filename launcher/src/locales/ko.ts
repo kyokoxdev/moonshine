@@ -1617,5 +1617,6 @@ export default {
   "3: nearest a level lower": "3: 가까운 것도 한 단계 낮춤",
   "4: most": "4: 최대",
   "NVIDIA material flicker fix": "NVIDIA 재질 깜빡임 수정",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU에서 옷, 번호판 등 재질이 두 모습 사이에서 깜빡이는 것을 막습니다 (LARP_PROMOTED_ROW_ZERO). 끄면 예전처럼 셰이더 상수를 읽습니다. 바꾸면 변환된 셰이더를 다시 만듭니다."
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU에서 옷, 번호판 등 재질이 두 모습 사이에서 깜빡이는 것을 막습니다 (LARP_PROMOTED_ROW_ZERO). 끄면 예전처럼 셰이더 상수를 읽습니다. 바꾸면 변환된 셰이더를 다시 만듭니다.",
+  "4: most": "4: 최대"
 } satisfies Record<string, string>

@@ -1404,5 +1404,6 @@ export default {
   "3: nearest a level lower": "3: en yakınlar bir seviye düşük",
   "4: most": "4: en fazla",
   "NVIDIA material flicker fix": "NVIDIA malzeme titremesi düzeltmesi",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU'larda kıyafet, plaka ve diğer malzemelerin iki görünüm arasında titremesini önler (LARP_PROMOTED_ROW_ZERO). Gölgelendirici sabitlerini eskisi gibi okumak için kapatın. Değiştirmek çevrilmiş gölgelendiricileri yeniden oluşturur."
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU'larda kıyafet, plaka ve diğer malzemelerin iki görünüm arasında titremesini önler (LARP_PROMOTED_ROW_ZERO). Gölgelendirici sabitlerini eskisi gibi okumak için kapatın. Değiştirmek çevrilmiş gölgelendiricileri yeniden oluşturur.",
+  "4: most": "4: en fazla"
 } satisfies Record<string, string>

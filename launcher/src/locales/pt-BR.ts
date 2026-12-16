@@ -1404,5 +1404,6 @@ export default {
   "3: nearest a level lower": "3: próximas um nível abaixo",
   "4: most": "4: máximo",
   "NVIDIA material flicker fix": "Correção de cintilação de materiais NVIDIA",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Impede que roupas, placas e outros materiais pisquem entre duas aparências em GPUs NVIDIA (LARP_PROMOTED_ROW_ZERO). Desligue para ler as constantes de shader como antes. Alterar recompila os shaders traduzidos."
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Impede que roupas, placas e outros materiais pisquem entre duas aparências em GPUs NVIDIA (LARP_PROMOTED_ROW_ZERO). Desligue para ler as constantes de shader como antes. Alterar recompila os shaders traduzidos.",
+  "4: most": "4: máximo"
 } satisfies Record<string, string>

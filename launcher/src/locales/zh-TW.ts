@@ -1641,5 +1641,6 @@ export default {
   "3: nearest a level lower": "3：最近的降一級",
   "4: most": "4：最大",
   "NVIDIA material flicker fix": "NVIDIA 材質閃爍修正",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "防止 NVIDIA 顯示卡上的衣物、車牌等材質在兩種外觀之間閃爍 (LARP_PROMOTED_ROW_ZERO)。關閉後依以前的方式讀取著色器常數。變更此項會重建已轉換的著色器。"
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "防止 NVIDIA 顯示卡上的衣物、車牌等材質在兩種外觀之間閃爍 (LARP_PROMOTED_ROW_ZERO)。關閉後依以前的方式讀取著色器常數。變更此項會重建已轉換的著色器。",
+  "4: most": "4：最大"
 } satisfies Record<string, string>

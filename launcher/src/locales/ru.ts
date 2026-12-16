@@ -1656,5 +1656,6 @@ export default {
   "3: nearest a level lower": "3: ближние на уровень ниже",
   "4: most": "4: максимум",
   "NVIDIA material flicker fix": "Исправление мерцания материалов NVIDIA",
-  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Не даёт одежде, номерам и другим материалам мерцать между двумя видами на GPU NVIDIA (LARP_PROMOTED_ROW_ZERO). Выключите, чтобы читать константы шейдеров как раньше. Изменение пересобирает переведённые шейдеры."
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Не даёт одежде, номерам и другим материалам мерцать между двумя видами на GPU NVIDIA (LARP_PROMOTED_ROW_ZERO). Выключите, чтобы читать константы шейдеров как раньше. Изменение пересобирает переведённые шейдеры.",
+  "4: most": "4: максимум"
 } satisfies Record<string, string>
