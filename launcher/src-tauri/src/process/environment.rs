@@ -460,8 +460,29 @@ pub(super) fn build(
     if launch.ds_lightbar != "dynamic" && !launch.ds_lightbar.is_empty() {
         child.env("LARP_DS_LIGHTBAR", &launch.ds_lightbar);
     }
+    if launch.card_over_most != DEFAULT
+        && crate::config::CARD_OVER_MOSTS.contains(&launch.card_over_most.as_str())
+    {
+        child.env("LARP_CARD_OVER_MOST", &launch.card_over_most);
+    }
     if let Some(taps) = launch.max_aniso {
         child.env("LARP_MAX_ANISO", taps.to_string());
+    }
+    // Left alone when off, so a LARP_DYN_LOD set by hand still applies.
+    if launch.dyn_lod != "off" && crate::config::dyn_lod_valid(&launch.dyn_lod) {
+        child.env("LARP_DYN_LOD", &launch.dyn_lod);
+    }
+    // Likewise: each is set only when chosen, so a hand-set value still applies.
+    if launch.vrs != "off" && crate::config::VRS_MODES.contains(&launch.vrs.as_str()) {
+        child.env("LARP_VRS", &launch.vrs);
+    }
+    if launch.even_pace {
+        child.env("LARP_EVEN_PACE", "1");
+    }
+    if launch.rt_off_skip != crate::settings::DEFAULT
+        && crate::config::RT_OFF_SKIPS.contains(&launch.rt_off_skip.as_str())
+    {
+        child.env("LARP_RT_OFF_SKIP", &launch.rt_off_skip);
     }
     if let Some(mb) = launch.kept_mips_mb {
         child.env("LARP_KEPT_MIPS_MB", mb.to_string());

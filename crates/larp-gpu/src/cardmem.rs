@@ -43,7 +43,7 @@
 //! line ([`line`]).
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use crate::hostmem::Pool;
@@ -218,6 +218,54 @@ fn spilling(f: Figures, shared_tight: bool) -> bool {
 fn card_floor(f: Figures, shared_tight: bool) -> u32 {
     let floor = f.pressure_floor();
     if spilling(f, shared_tight) { floor.max(CARD_OVER_MOST) } else { floor }
+}
+
+/// [`card_floor`] with the level a card past its target or spilling asks
+/// for raised from [`CARD_OVER_MOST`] to `most` ([`card_over_most`]).
+fn card_floor_with(f: Figures, shared_tight: bool, most: u32) -> u32 {
+    let floor = card_floor(f, shared_tight);
+    if floor == CARD_OVER_MOST { most } else { floor }
+}
+
+/// Ported from nogueira's AURA (nogueiraaaabb/aura 69daa8b, GPL-3.0-or-later):
+/// on a card under [`SMALL_CARD`] the card past its target (or spilling)
+/// raises the streaming pressure one level further, to
+/// [`SMALL_CARD_OVER_MOST`], so the nearest band is thinned by one level
+/// too. At level 2 a 6 GB GTX 1660 stayed past its budget for a whole
+/// session with 1.3 GB in shared system memory, read over PCIe, and the
+/// game stopped for 150 ms to over a second about every twenty seconds.
+/// At the render sizes such a card runs the near textures' finest level is
+/// seldom sampled.
+const SMALL_CARD_OVER_MOST: u32 = 3;
+const SMALL_CARD: u64 = 7 << 30;
+
+/// The level a card past its target asks for: `LARP_CARD_OVER_MOST` (2 to
+/// 4; 2 is the old behaviour), else [`SMALL_CARD_OVER_MOST`] on a card
+/// under [`SMALL_CARD`] and [`CARD_OVER_MOST`] on a larger one. Decided once
+/// the card's size is known.
+fn card_over_most() -> u32 {
+    static MOST: AtomicU32 = AtomicU32::new(0);
+    let known = MOST.load(Relaxed);
+    if known != 0 {
+        return known;
+    }
+    let most = if let Some(n) = std::env::var("LARP_CARD_OVER_MOST").ok().and_then(|v| v.trim().parse::<u32>().ok()) {
+        n.clamp(CARD_OVER_MOST, MOST_PRESSURE)
+    } else {
+        let physical = crate::host::host().map_or(0, |h| h.adapter_memory());
+        if physical == 0 {
+            // Not known yet: ask again next frame.
+            return CARD_OVER_MOST;
+        }
+        if physical < SMALL_CARD { SMALL_CARD_OVER_MOST } else { CARD_OVER_MOST }
+    };
+    if MOST.compare_exchange(0, most, Relaxed, Relaxed).is_ok() {
+        tracing::info!(
+            level = most,
+            "streaming pressure: a card past its target thins streamed textures up to level {most} (LARP_CARD_OVER_MOST; 2: the nearest band kept whole)"
+        );
+    }
+    MOST.load(Relaxed)
 }
 
 /// The figures of this frame and the streamed textures' heaps' bytes at the
@@ -540,7 +588,7 @@ pub(crate) fn pressure_tick(frame: u64) {
     let delta = seen.sample(budget_total, space_total);
     let refused = delta.budget.saturating_add(delta.space);
     let next_budget = card.and_then(|f| crate::pager::elastic_tick(f.used, texture_heap_room(), f.target(), delta.budget));
-    let card_floor = card.map_or(0, |f| card_floor(f, shared_tight));
+    let card_floor = card.map_or(0, |f| card_floor_with(f, shared_tight, card_over_most()));
     let pool_milli = if budget == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(budget)) as u64 };
     let shortage = shortage(refused, delta.space, budget, next_budget);
     if let Some(level) = p.step(Sample { refused: shortage, pool_milli, card_floor }) {
@@ -553,7 +601,7 @@ pub(crate) fn pressure_tick(frame: u64) {
             shortage,
             card_over = card_floor != 0,
             spilling = card.is_some_and(|f| spilling(f, shared_tight)),
-            card_over_budget = card_floor == MOST_PRESSURE,
+            card_over_budget = card.is_some_and(|f| f.over_budget()),
             "streaming pressure: far streamed textures thinned to level {level} of {MOST_PRESSURE} (0: as the title \
              chooses); the nearest keep their detail longest"
         );
@@ -902,6 +950,17 @@ mod tests {
         assert!(shared_tight(true, [budget, edge]));
         assert!(!shared_tight(false, [budget, budget]));
         assert!(!shared_tight(true, [0, 1]));
+    }
+
+    #[test]
+    fn small_card_raises_the_over_target_level_only() {
+        let target_over = Figures { budget: 4 << 30, system: 4 << 30, used: (4 << 30) - (100 << 20) };
+        assert_eq!(card_floor_with(target_over, false, SMALL_CARD_OVER_MOST), SMALL_CARD_OVER_MOST);
+        assert_eq!(card_floor_with(target_over, false, CARD_OVER_MOST), CARD_OVER_MOST);
+        let calm = Figures { used: 1 << 30, ..target_over };
+        assert_eq!(card_floor_with(calm, false, SMALL_CARD_OVER_MOST), 0);
+        let over = Figures { used: 5 << 30, ..target_over };
+        assert_eq!(card_floor_with(over, false, SMALL_CARD_OVER_MOST), MOST_PRESSURE);
     }
 
     #[test]
