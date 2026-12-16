@@ -211,6 +211,11 @@ pub(crate) struct Translated {
     /// Whether it can store to textures through unordered access
     /// ([`stores_images`]); true when its code is not known.
     pub(crate) stores_images: bool,
+    /// A pixel program whose draws must stay at the full shading rate
+    /// (`crate::vrs`: sample or pull-model inputs, a fixed position, sample
+    /// coverage, `discard`, an output mask, ordered sections); true when
+    /// its code is not known. Kept in memory only: no cache key changes.
+    pub(crate) ps_vrs_unsafe: bool,
     /// A compute program's thread-group size on the console (`numthreads`;
     /// a host group runs one console group, whatever its own size).
     pub(crate) threads: Option<[u32; 3]>,
@@ -680,6 +685,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
         stores: false,
         stores_by_address: false,
         stores_images: false,
+        ps_vrs_unsafe: true,
         threads: None,
         replaced: false,
         dxil: Mutex::new(Some(dxil)),
@@ -842,6 +848,7 @@ fn native_half(host: larp_shader::emit::HostShader, programs: Vec<larp_shader::N
         larp_shader::native::StageIo::Cs(cs) => Some(cs.threads),
         _ => None,
     });
+    let ps_vrs_unsafe = ps_vrs_unsafe(&programs);
     let used = programs
         .into_iter()
         .find(|p| {
@@ -852,7 +859,33 @@ fn native_half(host: larp_shader::emit::HostShader, programs: Vec<larp_shader::N
         })
         .map(|p| p.used)
         .unwrap_or_default();
-    Translated { host, used, stores, stores_by_address, stores_images, threads, replaced: false, dxil: Mutex::new(None), plan: OnceLock::new() }
+    Translated { host, used, stores, stores_by_address, stores_images, ps_vrs_unsafe, threads, replaced: false, dxil: Mutex::new(None), plan: OnceLock::new() }
+}
+
+/// Whether a pixel program's draws must stay at the full shading rate
+/// (`crate::vrs`, from VIctory-xmem 38149a6 by chefulano), from its header
+/// and its GFX10 code; a missing or undecodable pixel program counts.
+fn ps_vrs_unsafe(programs: &[larp_shader::NativeProgram]) -> bool {
+    use larp_shader::gfx10::{Fields, decode};
+    use larp_shader::{HwStage, native::StageIo};
+    let Some(ps) = programs.iter().find(|p| p.stage == HwStage::Ps) else {
+        return true;
+    };
+    let StageIo::Ps { input_addr, db_shader_control, .. } = &ps.io else {
+        return true;
+    };
+    let (stores, _, images) = store_flags(ps);
+    let Ok(code) = decode(&ps.code) else {
+        return true;
+    };
+    let has_pops = code.iter().any(|i| {
+        i.name() == Some("s_setreg_b32")
+            && matches!(
+                i.fields(ps.wave64),
+                Fields::Sop { imm: Some(imm), .. } if imm & 0x3F == crate::vrs::HW_REG_POPS_PACKER
+            )
+    });
+    crate::vrs::ps_header_vrs_unsafe(*input_addr, *db_shader_control, stores || images, has_pops)
 }
 
 /// The console's ray-tracing structure builder (`XboxBvhBuilder.dll`; its programs are the
@@ -1618,7 +1651,7 @@ mod shed_tests {
         }
     }
     fn translated(dxil: Vec<u8>, replaced: bool) -> Translated {
-        let mut t = Translated { host: host_shader(dxil), used: Vec::new(), stores: false, stores_by_address: false, stores_images: false, threads: None, replaced, dxil: Mutex::new(None), plan: OnceLock::new() };
+        let mut t = Translated { host: host_shader(dxil), used: Vec::new(), stores: false, stores_by_address: false, stores_images: false, ps_vrs_unsafe: true, threads: None, replaced, dxil: Mutex::new(None), plan: OnceLock::new() };
         t.store_dxil();
         t
     }
@@ -1647,7 +1680,7 @@ mod shed_tests {
     #[test]
     fn store_dxil_moves_host_dxil_into_sheddable_slot() {
         let _fixture = DXIL_FIXTURES.lock().unwrap_or_else(|e| e.into_inner());
-        let mut t = Translated { host: host_shader(vec![1, 2, 3, 4]), used: Vec::new(), stores: false, stores_by_address: false, stores_images: false, threads: None, replaced: false, dxil: Mutex::new(None), plan: OnceLock::new() };
+        let mut t = Translated { host: host_shader(vec![1, 2, 3, 4]), used: Vec::new(), stores: false, stores_by_address: false, stores_images: false, ps_vrs_unsafe: true, threads: None, replaced: false, dxil: Mutex::new(None), plan: OnceLock::new() };
         let before = kept();
         t.store_dxil();
         assert!(t.host.dxil.is_empty());
