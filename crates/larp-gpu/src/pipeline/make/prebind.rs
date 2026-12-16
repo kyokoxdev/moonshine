@@ -9,7 +9,6 @@ use anyhow::{Context, Result, ensure};
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_COMMAND_LIST_TYPE_DIRECT, ID3D12CommandAllocator, ID3D12Device, ID3D12GraphicsCommandList,
 };
-use windows::core::Interface;
 
 use super::{HostPipeline, Pending, startup_active};
 
@@ -41,7 +40,9 @@ fn exercise(
     let mut owner: Option<ID3D12Device> = None;
     // SAFETY: the still-private PSO is alive throughout recording. Query its
     // actual device, including when the host is using a device interposer.
-    unsafe { p.pso.GetDevice(&mut owner) }.context("PSO GetDevice")?;
+    // Not stamped as used: no list that runs binds it here.
+    let pso = p.pso.peek().context("PSO is gone")?;
+    unsafe { pso.GetDevice(&mut owner) }.context("PSO GetDevice")?;
     let device = owner.context("PSO GetDevice returned no device")?;
     let scratch = if let Some(scratch) = idle {
         ensure!(device == scratch.device, "PSO and prebind list have different devices");
@@ -66,7 +67,7 @@ fn exercise(
     if eligible(pending) {
         let start = Instant::now();
         // SAFETY: an open direct list and a live PSO of its device.
-        unsafe { scratch.list.SetPipelineState(&p.pso) };
+        unsafe { scratch.list.SetPipelineState(&*pso) };
         *elapsed = Some(start.elapsed());
     }
     // SAFETY: exactly one close per open. SetPipelineState returns void,
@@ -173,7 +174,7 @@ pub(super) fn record(pending: &Pending, p: &mut HostPipeline) {
                 elapsed_us = time.as_micros() as u64,
                 success,
                 kind = if p.compute { "compute" } else { "graphics" },
-                pso = format_args!("{:p}", p.pso.as_raw()),
+                pso = format_args!("{:#x}", p.pso.raw()),
                 key = %pending.key(),
                 blob = p.bind_trace.as_deref().map(|trace| trace.blob.as_str()),
                 shaders = %p.name,

@@ -229,6 +229,8 @@ struct Piece {
     kind: Kind,
     /// A program was declared to write it.
     written: bool,
+    /// How many times the title has written its bytes since ([`filled`]).
+    fills: u64,
     /// The chunks of its buffer it lies on, where the buffer is a reserved
     /// one: they keep their memory while this is held.
     span: Option<crate::sparse::Span>,
@@ -557,6 +559,46 @@ impl State {
         Some((slot, offset, span))
     }
 
+    /// Whether the piece at `address` was made over the memory at `system`.
+    fn over(&self, address: u64, system: usize) -> bool {
+        self.pieces.get(&address).is_some_and(|p| p.system == system)
+    }
+
+    /// Buffer object `object` is made again, over `system`, with no end
+    /// since: its piece over the same memory is not the title's any more.
+    /// One over other memory is left ([`Self::left`]).
+    fn forget(&mut self, object: usize, system: usize) {
+        let Some(old) = self.by_object.remove(&object) else { return };
+        add(REMADE, 1);
+        if self.over(old, system) {
+            self.release(old);
+        } else {
+            self.left(old, system, "made again");
+        }
+    }
+
+    /// The object address the piece at `address` was made for now has a
+    /// buffer over other memory (`system`). The title may have moved the
+    /// first object's header, whose draws still name the piece: releasing it
+    /// here would give its space to other geometry under them. It goes with
+    /// its system copy ([`released`]). Said at 1, 2, 4, 8, ... pieces.
+    fn left(&self, address: u64, system: usize, how: &'static str) {
+        static LEFT: AtomicU64 = AtomicU64::new(0);
+        let n = LEFT.fetch_add(1, Relaxed) + 1;
+        if n.is_power_of_two()
+            && let Some(p) = self.pieces.get(&address)
+        {
+            tracing::info!(
+                n,
+                how,
+                object = format_args!("{:#x}", p.object),
+                memory = format_args!("{:#x}+{:#x}", p.system, p.used),
+                now = format_args!("{system:#x}"),
+                "pieces: kept one whose buffer object's address has another buffer now"
+            );
+        }
+    }
+
     /// The piece at `address` is released: its space rests until the
     /// submissions started now have finished, and the staged views' entries
     /// of the views the title made of it end
@@ -717,11 +759,8 @@ pub fn make(object: usize, vtable: usize, system: usize, len: usize, bind: u16) 
     if !crate::pager::in_arena(system, len.max(1)) {
         // The object was made before, over memory in the arena, and not
         // ended since: that piece is not its any more.
-        if let Some(s) = state().as_mut()
-            && let Some(old) = s.by_object.get(&object).copied()
-        {
-            s.release(old);
-            add(REMADE, 1);
+        if let Some(s) = state().as_mut() {
+            s.forget(object, system);
         }
         return None;
     }
@@ -736,10 +775,7 @@ pub fn make(object: usize, vtable: usize, system: usize, len: usize, bind: u16) 
         s.settle();
         // The same object made again with no end between: its piece is
         // not the title's any more.
-        if let Some(&old) = s.by_object.get(&object) {
-            s.release(old);
-            add(REMADE, 1);
-        }
+        s.forget(object, system);
         let meeting = s.meeting(system, system + len.max(1));
         let over = !meeting.is_empty();
         if over {
@@ -778,6 +814,7 @@ pub fn make(object: usize, vtable: usize, system: usize, len: usize, bind: u16) 
                 bind,
                 kind,
                 written: false,
+                fills: 0,
                 span,
                 #[cfg(feature = "diagnostics")]
                 bound: false,
@@ -819,10 +856,11 @@ pub fn ended(object: usize, system: usize) {
     let mut g = state();
     let Some(s) = g.as_mut() else { return };
     match s.by_object.get(&object).copied() {
-        Some(address) => {
+        Some(address) if s.over(address, system) => {
             s.release(address);
             add(ENDED, 1);
         }
+        Some(address) => s.left(address, system, "ended"),
         None if crate::pager::in_arena(system, 1) => add(ENDED_NO_PIECE, 1),
         None => {}
     }
@@ -845,10 +883,22 @@ fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
     };
     // SAFETY: the upload memory cut for these `len` bytes.
     let into = unsafe { std::slice::from_raw_parts_mut(data, len) };
-    if !crate::host::read_title(system as *const u8, into) {
-        add(UNREADABLE, 1);
-    }
-    let mut g = state();
+    // A fill told while the bytes are read (`filled`, on another thread) may
+    // queue its newer ones first, and these would then be the last to land
+    // and stay: they are read again.
+    let fills = |g: &Option<State>| g.as_ref().and_then(|s| s.pieces.get(&address)).filter(|p| p.id == id).map(|p| p.fills);
+    let mut seen = fills(&state());
+    let mut g = loop {
+        if !crate::host::read_title(system as *const u8, into) {
+            add(UNREADABLE, 1);
+        }
+        let g = state();
+        let now = fills(&g);
+        if now == seen {
+            break g;
+        }
+        seen = now;
+    };
     let s = g.get_or_insert_with(State::default);
     let Some(to) = s.pieces.get(&address).filter(|p| p.id == id).and_then(|p| Some((s.buffers.get(&p.slot)?.resource.clone(), p.offset)))
     else {
@@ -978,6 +1028,7 @@ pub(crate) fn filled(system: usize, len: usize) {
             .into_iter()
             .filter_map(|address| {
                 let p = s.pieces.get_mut(&address)?;
+                p.fills += 1;
                 #[cfg(feature = "diagnostics")]
                 if p.bound {
                     add(FILLED_BOUND, 1);
@@ -1031,6 +1082,7 @@ mod tests {
                 bind: 0,
                 kind: Kind::Placed,
                 written: false,
+                fills: 0,
                 span: None,
                 #[cfg(feature = "diagnostics")]
                 bound: false,
@@ -1071,6 +1123,21 @@ mod tests {
             })
             .collect();
         assert_eq!(units, [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_reused_object_address_keeps_the_piece_over_other_memory() {
+        let mut s = State::default();
+        // The object at `UNIT` (its piece over memory 0) is made again over 4096.
+        insert(&mut s, UNIT, 0, 4096);
+        s.forget(UNIT as usize, 4096);
+        assert!(s.pieces.contains_key(&UNIT) && s.resting.is_empty());
+        // Its memory is what ends it.
+        assert_eq!(s.take_for_release(0, 4096), [UNIT]);
+        // Over the same memory it is the same buffer, made again.
+        insert(&mut s, 2 * UNIT, 4096, 4096);
+        s.forget(2 * UNIT as usize, 4096);
+        assert!(!s.pieces.contains_key(&(2 * UNIT)));
     }
 
     #[test]

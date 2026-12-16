@@ -863,7 +863,7 @@ fn native_half(host: larp_shader::emit::HostShader, programs: Vec<larp_shader::N
 }
 
 /// Whether a pixel program's draws must stay at the full shading rate
-/// (`crate::vrs`, from VIctory-xmem 38149a6 by chefulano), from its header
+/// (`crate::vrs`, from lobomfz's fork 38149a6 by chefulano), from its header
 /// and its GFX10 code; a missing or undecodable pixel program counts.
 fn ps_vrs_unsafe(programs: &[larp_shader::NativeProgram]) -> bool {
     use larp_shader::gfx10::{Fields, decode};
@@ -1347,11 +1347,17 @@ pub(crate) mod host;
 pub(crate) mod samplers;
 mod make;
 mod manifest;
+mod rest;
 
 pub use host::compiler_guard::with_offline_shader;
 
 /// Has the blobs' writer append to the lists of the title's creations
 /// (`blobs::save_soon`); called by the host's sweep.
+/// Once a second: code of pipelines nothing draws with any more leaves the card ([`rest`]).
+pub(crate) fn rest_idle() {
+    make::rest_idle();
+}
+
 pub(crate) fn save_lists_soon() {
     blobs::save_soon();
 }

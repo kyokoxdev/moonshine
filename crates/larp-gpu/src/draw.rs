@@ -4312,13 +4312,13 @@ fn trace_graphics_bind(
         blob: trace.blob.as_bytes().try_into().unwrap_or([b'?'; 32]),
         list_id,
         list: list.list.as_raw() as u64,
-        pso: p.pso.as_raw() as u64,
+        pso: p.pso.raw() as u64,
         root: p.root.as_raw() as u64,
         mesh: u8::from(p.mesh),
         prewarmed: u8::from(trace.prewarmed),
         compute_list: u8::from(list.compute),
         compute_pso: u8::from(p.compute),
-        has_pso_unk: u8::from(p.pso_unk.is_some()),
+        has_pso_unk: 1,
         has_root_unk: u8::from(p.root_unk.is_some()),
         reserved: [0; 2],
     };
@@ -5678,7 +5678,7 @@ impl State {
             self.apply_shading_rate(list, p);
         }
         if compute || crate::cardzones::draws_by_pipeline() {
-            crate::cardzones::mark(list, p.pso.as_raw() as u64, || crate::cardzones::pipeline(p));
+            crate::cardzones::mark(list, p.pso.raw() as u64, || crate::cardzones::pipeline(p));
         } else {
             crate::cardzones::mark(list, self.targets_key | 2, || self.targets_name());
         }
@@ -5733,7 +5733,11 @@ impl State {
         }
         // By host object: a title pipeline released and another made at its
         // address is another host pipeline (the list keeps the old one).
-        if self.host_pipeline != p.pso.as_raw() as usize {
+        let bound = p.pso.raw();
+        if bound == 0 || self.host_pipeline != bound {
+            // None: let go while idle, and the host would not make it again.
+            let Some(pso) = p.pso.bind(crate::frame::current()) else { return false };
+            let raw = pso.as_raw() as usize;
             let list_id = list.id();
             if self.kept_list != list_id {
                 self.kept_list = list_id;
@@ -5744,8 +5748,8 @@ impl State {
             // SAFETY: an open list and a live pipeline. A PSO's first bind is
             // not run on two threads at once (`FirstBind`, #2624).
             let set_pipeline = || {
-                p.first_bind.run(p.pso.as_raw() as usize, || unsafe {
-                    l.SetPipelineState(&p.pso)
+                p.first_bind.run(raw, || unsafe {
+                    l.SetPipelineState(&*pso)
                 })
             };
             if let Some(trace) = &p.bind_trace {
@@ -5761,7 +5765,7 @@ impl State {
                         kind = if compute { "compute" } else { "graphics" },
                         prewarmed = trace.prewarmed,
                         list = list_id,
-                        pso = format_args!("{:p}", p.pso.as_raw()),
+                        pso = format_args!("{raw:#x}"),
                         blob = %trace.blob,
                         shaders = %p.name,
                         "PSO bind: SetPipelineState"
@@ -5770,12 +5774,14 @@ impl State {
             } else {
                 set_pipeline();
             }
-            self.host_pipeline = p.pso.as_raw() as usize;
+            self.host_pipeline = raw;
             if self.noted_pipelines.insert(self.host_pipeline) {
                 list.used_pipeline(&p.name);
             }
             // The title may release the pipeline before it submits the list.
-            self.keep_unk(list, self.host_pipeline, p.pso_unk.as_ref());
+            let object = pso.as_raw();
+            // SAFETY: every COM pointer is one of `IUnknown`; borrowed while `pso` is.
+            self.keep_unk(list, raw, unsafe { windows::core::IUnknown::from_raw_borrowed(&object) });
         }
         // Hoist per-draw invariant view-heap, live-serial, and epoch setup once
         // across all stages (VS/MS + PS) instead of repeating it 2–3× per draw.
@@ -5834,7 +5840,8 @@ impl State {
         let promoted_cache_on = promoted_stage_cache_enabled() && !crate::shows::stale_any();
         #[cfg(not(feature = "diagnostics"))]
         let promoted_cache_on = promoted_stage_cache_enabled();
-        let pso_raw = p.pso.as_raw() as usize;
+        // The pipeline's address: its PSO's changes when it is made again (`pipeline::rest`).
+        let pso_raw = std::ptr::from_ref(p) as usize;
         let mut writes_buffers = false;
         for stage in &p.stages {
             let t = stage.translated();
@@ -7044,7 +7051,7 @@ impl State {
             list.bump_indirect_epoch();
             self.rect_indirect_cache = None;
         }
-        if p.rt_off_barrier {
+        if p.own_barrier {
             uav_barrier_all(list);
         }
         match p.group_base {
@@ -7066,7 +7073,7 @@ impl State {
             // SAFETY: an open list with everything set.
             _ => unsafe { list.list.Dispatch(x, y, z) },
         }
-        if p.rt_off_barrier {
+        if p.own_barrier {
             uav_barrier_all(list);
         }
         #[cfg(feature = "diagnostics")]
@@ -7084,13 +7091,35 @@ impl State {
 
     /// The stand-in for the indirect light after a dispatch of `p`
     /// (`crate::ambient`). Whether it recorded anything (it set its own root
-    /// signature and pipeline). Ported from VIctory LITE Steel; the views'
+    /// signature and pipeline). Ported from Jayopur's 4 GB build; the views'
     /// host slots are those the bind just wrote in the tables' lists.
     fn ambient(&self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> bool {
-        use crate::ambient::{AIR, DEPTH, LIGHT, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, Role, Views};
+        use crate::ambient::{
+            AIR, DEPTH, LAMPS, LIGHT, LUX, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, Role, Views,
+        };
         let Some(t) = p.stages.first().map(|s| s.translated()) else {
             return false;
         };
+        // The title memory of a buffer the program has in its tables.
+        let buffer = |kind: ResourceType, (slot, offset): (u8, u32)| {
+            t.used.iter().find(|u| {
+                u.kind == kind && u.root == RootType::Table && (u.slot, u.table_offset_dwords) == (slot, offset)
+            })?;
+            let Some(&Root::Table(table)) = self.roots_ref(true).get(usize::from(slot)) else {
+                return None;
+            };
+            crate::descriptor::host::buffer_range(&crate::descriptor::view(table + u64::from(offset) * 4)?)
+        };
+        if role == Role::Lamps {
+            let Some((at, len)) = buffer(ResourceType::Uav, LAMPS) else {
+                once!(program = %p.name, "stand-in: the lamps' light around is not where it was; left as the title has it");
+                return false;
+            };
+            return crate::ambient::lamps(list, at, len);
+        }
+        if role == Role::Radiance {
+            crate::ambient::note_lux(buffer(ResourceType::Srv, LUX));
+        }
         // Which surfaces the miss program's rays are of (its first root
         // constant): water's reflections are left as they are (the depth
         // here is of what lies under it).
@@ -7192,7 +7221,7 @@ impl State {
             Role::Air => AIR,
             Role::Miss => MISS_LIGHT,
             // Found by format alone (`scan`).
-            Role::Cache | Role::Glint => (u8::MAX, 0),
+            Role::Cache | Role::Glint | Role::Lamps => (u8::MAX, 0),
         };
         // A depth-stencil texture's view of its stencil plane (formats
         // X32_TYPELESS_G8X24_UINT, X24_TYPELESS_G8_UINT, or a 2D view of plane
@@ -7273,6 +7302,7 @@ impl State {
                         && want.is_none_or(|(w, h)| (d.Width, d.Height) == (w, h))
                 })
             }
+            Role::Lamps => unreachable!("recorded above"),
         };
         // For the roles found by format: once each, what was taken, or every
         // unordered view of the program when none fits.
@@ -7338,7 +7368,7 @@ impl State {
                     // Series S binds a half-size R32_FLOAT depth the reflection image's size.
                     .or_else(|| scan(ResourceType::Srv, &|d| miss_depth_fmt(d) && same(d)))
             }
-            Role::Radiance | Role::Air | Role::Cache | Role::Glint => image,
+            Role::Radiance | Role::Air | Role::Cache | Role::Glint | Role::Lamps => image,
         };
         let (Some((of, image)), Some((seen, depth))) = (image, depth) else {
             static SAID: AtomicU64 = AtomicU64::new(0);
@@ -11654,7 +11684,7 @@ impl State {
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached on `self.last_sig`.
         let signature = &self.last_sig.2.as_ref().unwrap().0;
-        if p.rt_off_barrier {
+        if p.own_barrier {
             uav_barrier_all(list);
         }
         if let Some((param, dword)) = parts {
@@ -11679,7 +11709,7 @@ impl State {
                 )
             }
         }
-        if p.rt_off_barrier {
+        if p.own_barrier {
             uav_barrier_all(list);
         }
         #[cfg(feature = "diagnostics")]
@@ -11740,7 +11770,7 @@ fn promoted_views_are_found_where_the_bind_put_them() {
     assert_eq!((sent.table(true, 7), sent.table(true, 6), sent.table(false, 7)), (Some(0x1000), None, None));
 }
 
-/// A global UAV barrier in `list` (`HostPipeline::rt_off_barrier`).
+/// A global UAV barrier in `list` (`HostPipeline::own_barrier`).
 fn uav_barrier_all(list: &HostList) {
     let barrier = D3D12_RESOURCE_BARRIER { Type: D3D12_RESOURCE_BARRIER_TYPE_UAV, ..Default::default() };
     // SAFETY: an open list; the barrier names no resource.

@@ -1,8 +1,8 @@
 //! A stand-in for the indirect light the title traces rays for, so that
 //! ray tracing can be off on cards without the memory or time for it
 //! (`LARP_RT=off`: no structures built, no positions pool, every ray
-//! misses). Ported from VIctory LITE Steel (`Jayopur/VIctory-LITE-IRON`,
-//! `crates/victory-gpu/src/ambient.rs`, GPL-3.0-or-later), measured there on
+//! misses). Ported from Jayopur's 4 GB build (its gpu crate's
+//! `src/ambient.rs`, GPL-3.0-or-later), measured there on
 //! a 4 GB RTX 3050 Ti laptop: ray tracing off saved about 40 ms a frame.
 //!
 //! With ray tracing off (`crate::rt::off`) the title's rays find nothing. Its program that resolves the diffuse light
@@ -13,7 +13,7 @@
 //! and bounded by a multiple of it.
 //!
 //! That a stand-in can be put there, and in which of the program's images,
-//! is beloooo's find (VIctory-Belobug-AMD, 06031237, 4f45ab88, cd9f78ce,
+//! is beloooo's find (Belobug's AMD fork, 06031237, 4f45ab88, cd9f78ce,
 //! GPL-3.0-or-later), which puts a constant there, shaded in creases from the
 //! scene's depth. The estimate here is worked out from the frame instead, so
 //! it follows the hour, the room and its lamps by itself: the light the
@@ -27,7 +27,7 @@
 //! mean of the last seconds, so that turning into a dark corner is not black
 //! at once). No occlusion but the creases'.
 //!
-//! Defaults (VIctory LITE Steel's 4 GB profile but for `ONCE` and `FLOOR`;
+//! Defaults (Jayopur's 4 GB profile but for `ONCE` and `FLOOR`;
 //! each only applies with ray tracing off): `LARP_AMBIENT=1`,
 //! `LARP_AMBIENT_SPECULAR=1`, `LARP_AMBIENT_ONCE=0`, `LARP_AMBIENT_FLOOR=0`,
 //! `LARP_AMBIENT_SHADE=0,0.5`, `LARP_AMBIENT_AIR=2`, `LARP_AMBIENT_MOST=3`,
@@ -74,6 +74,12 @@
 //!   of its eight neighbours is held to it: the screen-space march finding
 //!   a window for one pixel of a rough floor among misses, which the
 //!   upscaler showed as frost. 0: as the title.
+//!
+//! - [`Role::Lamps`]: the title sets lamps and lit screens that follow the
+//!   light around them (the phone's, by day) by that same cache, read once a
+//!   frame for each. Its passes not dispatched, they read darkness, and the
+//!   phone's screen stayed at its least: black in daylight. Right after the
+//!   program that reads it, each gets the room's typical light instead.
 //!
 //! Held to the world (`LARP_AMBIENT_STEADY=<ms>`, 400 when unset; 0: off):
 //! the points' estimate is worked out from what is on screen, so a place
@@ -123,6 +129,9 @@ pub(crate) enum Role {
     /// Writes what the screen-space march found over the reflections
     /// (`CS_ResolveScreenSpace`).
     Glint,
+    /// Reads the light around each lamp and lit screen from the world
+    /// irradiance cache (`CS_LightMixer_SampleIrradianceCache`).
+    Lamps,
 }
 
 /// The program's part in this, by its name in the container.
@@ -138,6 +147,8 @@ pub(crate) fn role(container: &[u8]) -> Option<Role> {
         Some(Role::Cache)
     } else if has(b"CS_ResolveScreenSpace") {
         Some(Role::Glint)
+    } else if has(b"CS_LightMixer_SampleIrradianceCache") {
+        Some(Role::Lamps)
     } else if is_miss(container) {
         Some(Role::Miss)
     } else {
@@ -171,6 +182,14 @@ pub(crate) fn light_at(container: &[u8]) -> (u8, u32) {
 }
 pub(crate) const DEPTH: (u8, u32) = (0, 464);
 pub(crate) const RADIANCE: (u8, u32) = (1, 16);
+/// Where the radiance program reads the frame's scales of light (four
+/// floats: the one its light is stored by, its inverse, the one the lamps'
+/// light is stored by, its inverse), and where [`Role::Lamps`]' program
+/// writes the light around each lamp ([`LAMP_BYTES`] each).
+pub(crate) const LUX: (u8, u32) = (0, 168);
+pub(crate) const LAMPS: (u8, u32) = (1, 24);
+/// 27 half floats, nine harmonics in red, green and blue, and one unused.
+const LAMP_BYTES: u64 = 56;
 /// Where the light the air scatters is.
 pub(crate) const AIR: (u8, u32) = (1, 32);
 /// Where the miss program writes the reflected light (R11G11B10, half the
@@ -1135,6 +1154,27 @@ void reflect_light(uint3 at : SV_DispatchThreadID) {
 }
 #endif
 
+#ifdef LAMPS
+#define RS_LAMPS "RootConstants(num32BitConstants=50, b0), UAV(u0), UAV(u1), SRV(t1)"
+struct Lamp { uint word[14]; };
+RWStructuredBuffer<Lamp> lamps : register(u0);
+StructuredBuffer<float4> lux : register(t1);
+// The room's typical light from every side, for `width` lamps: only the
+// first harmonic, the light times the square root of 4 pi. The cells hold
+// light by the first of `lux`'s scales, the lamps by the third.
+[RootSignature(RS_LAMPS)]
+[numthreads(64, 1, 1)]
+void light_lamps(uint id : SV_DispatchThreadID) {
+    if (id >= width) return;
+    float3 around = typical() * inside_scale() * lux[0].x * lux[0].w * 3.5449077;
+    uint3 half_floats = f32tof16(all(isfinite(around)) ? clamp(around, 0.0, 65504.0) : 0.0);
+    Lamp lamp = (Lamp)0;
+    lamp.word[0] = half_floats.x | half_floats.y << 16;
+    lamp.word[1] = half_floats.z;
+    lamps[id] = lamp;
+}
+#endif
+
 #ifdef CLAMP
 RWTexture2D<float4> image : register(u0);
 float3 finite_or_zero(float3 c) { return any(isnan(c)) || any(isinf(c)) ? 0.0 : max(c, 0.0); }
@@ -1293,7 +1333,7 @@ void raise(uint3 at : SV_DispatchThreadID) {
         found = max(found, float3(1.0, 0.98, 0.94) * floor_level * open * inside);
     }
     float3 was = unpack(light[p]);
-    // Magenta/violet garbage the probes' memory held (VIctory-NVIDIA 826ba150, PR #29).
+    // Magenta/violet garbage the probes' memory held (trustno1-coder's NVIDIA fork 826ba150, PR #29).
     if (was.g < 0.5 * min(was.r, was.b) && max(was.r, was.b) > 0.02) was = 0.0;
     if (was.b > 2.5 * was.g && was.b > was.r && was.b > 0.02) was = 0.0;
     // What the program left counts as far as it can be true: the sky's light
@@ -1341,6 +1381,9 @@ struct Pass {
     /// The clamps ([`Role::Cache`], [`Role::Glint`]) and their root
     /// signature; none if they did not build (the rest still runs).
     clamp: Option<Clamp>,
+    /// [`Role::Lamps`]' pass, with its own root signature; none if it did
+    /// not build.
+    lamps: Option<(ID3D12RootSignature, ID3D12PipelineState)>,
     cells: ID3D12Resource,
     points: ID3D12Resource,
 }
@@ -1403,6 +1446,10 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
     let clamp = make_clamp(device)
         .inspect_err(|e| tracing::warn!(error = %e, "stand-in: no clamps of the irradiance cache and the reflections' glints"))
         .ok();
+    let mut lamps_root = None;
+    let lamps = build(device, &mut lamps_root, "LAMPS", s!("light_lamps"))
+        .inspect_err(|e| tracing::warn!(error = %e, "stand-in: no light around the lamps and lit screens"))
+        .ok();
     let made = |bytes| buffer(bytes).ok_or_else(windows::core::Error::empty);
     Ok(Pass {
         root: root.ok_or_else(windows::core::Error::empty)?,
@@ -1416,6 +1463,7 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
         remember,
         store,
         clamp,
+        lamps: lamps_root.zip(lamps),
         cells: made(CELL_BYTES)?,
         points: made(POINT_BYTES)?,
     })
@@ -1540,6 +1588,53 @@ pub(crate) fn note_miss(note: MissNote) {
         s.water.swap(0, Relaxed),
         s.not_ready.swap(0, Relaxed),
     );
+}
+
+/// The title address of the scales ([`LUX`]) the kept light is stored by.
+static LUX_AT: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn note_lux(range: Option<(u64, u64)>) {
+    LUX_AT.store(range.filter(|r| r.1 >= 16).map_or(0, |r| r.0), AtomicOrdering::Relaxed);
+}
+
+/// [`Role::Lamps`]: the room's typical light for every lamp of the `len`
+/// bytes at title address `at`, which the title's program just wrote. As
+/// [`after`]: it replaces the list's compute root signature and pipeline;
+/// false if it recorded nothing.
+pub(crate) fn lamps(list: &HostList, at: u64, len: u64) -> bool {
+    let lux_at = LUX_AT.load(AtomicOrdering::Relaxed);
+    if lux_at == 0 || !KEPT.load(AtomicOrdering::Relaxed) {
+        return false;
+    }
+    let Some(pass) = pass() else { return false };
+    let Some((root, pso)) = &pass.lamps else { return false };
+    let (Some(to), Some(lux)) = (crate::shadow::find(at, len), crate::shadow::find(lux_at, 16)) else {
+        return false;
+    };
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| tracing::info!(lamps = len / LAMP_BYTES, "stand-in: lamps and lit screens take the light around from it"));
+    list.keep(&pass.cells);
+    list.hold_copy(&to);
+    list.hold_copy(&lux);
+    let count = (len / LAMP_BYTES) as u32;
+    let mut words = [0u32; 50];
+    words[6] = count;
+    words[47] = inside_level().to_bits();
+    let l = &list.list;
+    // SAFETY: an open list; buffers it keeps, the lamps' bound for writing by
+    // the title's dispatch just before and the scales for reading.
+    unsafe {
+        uav_barrier(l);
+        l.SetComputeRootSignature(root);
+        l.SetComputeRoot32BitConstants(0, words.len() as u32, words.as_ptr().cast(), 0);
+        l.SetComputeRootUnorderedAccessView(1, to.gpu(at));
+        l.SetComputeRootUnorderedAccessView(2, pass.cells.GetGPUVirtualAddress());
+        l.SetComputeRootShaderResourceView(3, lux.gpu(lux_at));
+        l.SetPipelineState(pso);
+        l.Dispatch(count.div_ceil(64), 1, 1);
+        uav_barrier(l);
+    }
+    true
 }
 
 /// After the title's program of that role, in `list` with the program's view
@@ -1720,7 +1815,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                 }
                 run(&pass.raise, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
             }
-            Role::Cache | Role::Glint => unreachable!("recorded above"),
+            Role::Cache | Role::Glint | Role::Lamps => unreachable!("recorded above"),
             Role::Miss => {
                 // The points afresh, from this frame's depth: the diffuse
                 // stand-in makes them later in the frame.
@@ -1791,6 +1886,7 @@ mod tests {
         assert_eq!(role(b"..CS_ScreenProbe_RayMiss_80a88544_Wrapped.."), None);
         assert_eq!(role(b"..CS_IrradianceCache_Shade_0a1b2c3d.."), Some(Role::Cache));
         assert_eq!(role(b"..CS_IrradianceCache_ShadeSecondary_0a1b2c3d.."), Some(Role::Cache));
+        assert_eq!(role(b"..CS_LightMixer_SampleIrradianceCache_0a1b2c3d.."), Some(Role::Lamps));
         assert_eq!(role(b"..CS_IrradianceCache_ShadowTrace_0a1b2c3d.."), None);
         assert_eq!(role(b"..CS_ResolveScreenSpace_0a1b2c3d.."), Some(Role::Glint));
     }
@@ -1824,6 +1920,8 @@ mod tests {
         let Some(host) = host() else {
             return;
         };
-        make(&host.device, |bytes| host.uav_buffer(crate::hostmem::Pool::RayTracing, bytes)).expect("the passes");
+        let pass =
+            make(&host.device, |bytes| host.uav_buffer(crate::hostmem::Pool::RayTracing, bytes)).expect("the passes");
+        assert!(pass.lamps.is_some());
     }
 }

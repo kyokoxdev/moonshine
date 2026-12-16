@@ -575,6 +575,12 @@ enum Why {
 /// can destroy the previous frame's R11G11B10 scene colour. Keep the
 /// format separate on both packers, without disabling sharing globally.
 /// The existing byte and HDR limits can only restrict sharing further.
+///
+/// Only the kind of texture the water's fringes were traced to
+/// ([`water_texture`]) is kept wholly apart: all of the format took 128 MB of
+/// a 4 GB card. Its others ([`WHOLE_ONLY`]) share where the title's pages
+/// under the smaller of two lie all under the larger: there the console loses
+/// the old contents as well. `LARP_ALIAS_OWN=26` keeps the whole format apart.
 #[derive(Clone, Debug)]
 struct AliasPolicy {
     own: Vec<i32>,
@@ -583,7 +589,33 @@ struct AliasPolicy {
     automatic: bool,
 }
 
+/// Stands for the format of a texture of the kept formats that is not a
+/// [`water_texture`] ([`AliasPolicy::class`]). No DXGI format is negative.
+const WHOLE_ONLY: i32 = -1;
+
+/// A texture shaders write, of one mip and one slice: the title discards such
+/// a one, writes some texels and samples them all, and the rest showed what
+/// shared its memory (skuza-oss/vodka#1596, #443).
+fn water_texture(desc: &D3D12_RESOURCE_DESC) -> bool {
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+    };
+    desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
+        && desc.MipLevels == 1
+        && desc.DepthOrArraySize == 1
+        && (desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS).0 != 0
+}
+
 impl AliasPolicy {
+    /// What [`Self::sharing`] goes by for a member: its format, or [`WHOLE_ONLY`].
+    fn class(&self, desc: &D3D12_RESOURCE_DESC) -> i32 {
+        if self.automatic && self.own.contains(&desc.Format.0) && !water_texture(desc) {
+            WHOLE_ONLY
+        } else {
+            desc.Format.0
+        }
+    }
+
     fn new(own: Option<&str>, whole: Option<&str>, min: Option<&str>) -> Self {
         use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R11G11B10_FLOAT;
         let formats = |text: &str| {
@@ -592,7 +624,7 @@ impl AliasPolicy {
         Self {
             // Explicitly empty disables just this rule, leaving the older safeguards intact.
             own: own.map_or_else(|| vec![DXGI_FORMAT_R11G11B10_FLOAT.0], formats),
-            whole: whole.map_or_else(Vec::new, formats),
+            whole: own.is_none().then_some(WHOLE_ONLY).into_iter().chain(whole.map_or_else(Vec::new, formats)).collect(),
             // VODKA already gives each member its own memory on roomy cards.
             // Do not raise the global overlap threshold on tight budgets.
             min: min.and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0),
@@ -666,7 +698,8 @@ impl AliasPolicy {
                     shares[i][j] = true;
                     shares[j][i] = true;
                 } else {
-                    detach[smaller] = true;
+                    // The one the rule is for, if it is one of the two.
+                    detach[if whole[i] == whole[j] { smaller } else if whole[i] { i } else { j }] = true;
                 }
             }
         }
@@ -809,7 +842,7 @@ fn try_layout(
             spans,
         });
     }
-    let formats: Vec<_> = ones.iter().map(|o| o.desc.Format.0).collect();
+    let formats: Vec<_> = ones.iter().map(|o| policy.class(&o.desc)).collect();
     let mut shares = policy.sharing(&formats, &mut pages_of, &by_page, tiled);
     // Issue #215 / larpcity #1816 (hasmangreg, ivorycrayon): two alias-pool members
     // that share a console physical page usually overlap on only part of their bytes,
@@ -968,7 +1001,7 @@ fn try_layout(
             there.iter().map(|p| ones.get(p.2).map_or(PAGE as u64, |o| o.alignment)).max().unwrap_or(PAGE as u64);
         (top.next_multiple_of(alignment), alignment)
     };
-    let protected_bytes = ones.iter().filter(|o| policy.own.contains(&o.desc.Format.0)).map(|o| o.size).sum::<u64>();
+    let protected_bytes = ones.iter().zip(&formats).filter(|(_, f)| policy.own.contains(f)).map(|(o, _)| o.size).sum::<u64>();
     if protected_bytes != 0 && policy.automatic {
         let bytes = placed.iter().map(|there| heap_size(there).0).sum::<u64>();
         let memory = crate::cardmem::fresh_figures();
@@ -1431,6 +1464,40 @@ mod alias_policy_tests {
                 assert!(tiles(i).iter().all(|t| !water.contains(t)));
             }
         }
+    }
+
+    #[test]
+    fn only_the_water_kind_is_kept_wholly_apart() {
+        use windows::Win32::Graphics::Direct3D12::{
+            D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+        };
+        use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R11G11B10_FLOAT;
+        let water = D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Format: DXGI_FORMAT_R11G11B10_FLOAT,
+            MipLevels: 1,
+            DepthOrArraySize: 1,
+            Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS | D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+            ..Default::default()
+        };
+        let auto = AliasPolicy::new(None, None, None);
+        assert_eq!(auto.class(&water), 26);
+        for other in [
+            D3D12_RESOURCE_DESC { MipLevels: 5, ..water },
+            D3D12_RESOURCE_DESC { DepthOrArraySize: 6, ..water },
+            D3D12_RESOURCE_DESC { Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE3D, ..water },
+            D3D12_RESOURCE_DESC { Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, ..water },
+        ] {
+            assert_eq!(auto.class(&other), WHOLE_ONLY);
+            assert_eq!(AliasPolicy::new(Some("26"), None, None).class(&other), 26, "asked for: the whole format");
+        }
+        // One of two pages in common: apart, and it is the one that leaves
+        // the shared pages. Both in common: shared.
+        let mut pages = vec![vec![[0, 1], [0, 2]], vec![[0, 1], [0, 2]], vec![[0, 2], [0, 3]]];
+        let by_page = HashMap::from([([0, 1], vec![0, 1]), ([0, 2], vec![0, 1, 2]), ([0, 3], vec![2])]);
+        let shares = auto.sharing(&[WHOLE_ONLY, 10, 28], &mut pages, &by_page, true);
+        assert!(shares[0][1] && !shares[0][2] && shares[1][2]);
+        assert!(pages[0].is_empty() && !pages[1].is_empty() && !pages[2].is_empty());
     }
 
     #[test]
