@@ -1360,5 +1360,19 @@ export default {
   "Max Anisotropic Filtering": "Filtrado anisotrópico máximo",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Limita el filtrado anisotrópico de las texturas del juego (LARP_MAX_ANISO). 4 ahorra ancho de banda de memoria en GPU de 4 GB con poca diferencia visible; vacío mantiene el 16x del juego.",
   "Ray Tracing": "Trazado de rayos",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Desactivado no crea estructuras de trazado de rayos (LARP_RT=off) y sustituye la luz rebotada y los reflejos que faltan por una aproximación ligera (LARP_AMBIENT*). Experimental: para GPU de 4 GB que se quedan sin memoria o tiempo con el trazado de rayos activado."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Desactivado no crea estructuras de trazado de rayos (LARP_RT=off) y sustituye la luz rebotada y los reflejos que faltan por una aproximación ligera (LARP_AMBIENT*). Experimental: para GPU de 4 GB que se quedan sin memoria o tiempo con el trazado de rayos activado.",
+  "Default (16x)": "Predeterminado (16x)",
+  "8x": "8x",
+  "4x": "4x",
+  "2x": "2x",
+  "Hardware (default)": "Hardware (predeterminado)",
+  "Off + stand-in lighting (experimental)": "Desactivado + iluminación sustituta (experimental)",
+  "Stops trees and bushes fading in close. Higher draws them further out but costs FPS.": "Evita que árboles y arbustos aparezcan de cerca. Un valor mayor los dibuja más lejos, pero cuesta FPS.",
+  "Move the existing shader cache to another folder or drive": "Mover la caché de sombreadores existente a otra carpeta o unidad",
+  "Move cache…": "Mover caché…",
+  "Move the shader cache to": "Mover la caché de sombreadores a",
+  "Moving the shader cache. This can take a few minutes…": "Moviendo la caché de sombreadores. Puede tardar unos minutos…",
+  "Shader cache moved to {0}": "Caché de sombreadores movida a {0}",
+  "Shader cache moved to {0}. Some files in {1} could not be removed; delete them by hand.": "Caché de sombreadores movida a {0}. No se pudieron quitar algunos archivos de {1}; bórralos a mano.",
+  "Tree fix": "Corrección de árboles"
 } satisfies Record<string, string>
