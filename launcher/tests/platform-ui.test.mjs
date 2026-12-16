@@ -8,7 +8,7 @@ import { runtimePlan } from '../src/runtimePlan.ts'
 
 const names = [
   'tx', 'esc', 'larpRootDir', 'openRuntimeFolder', 'updateMenu', 'checkForUpdates', 'showPreviousVersions',
-  'installUpdate', 'runRunnerAction', 'runnerBlocked', 'editRunner', 'commitRunner', 'restoreRunnerField',
+  'installUpdate', 'installsUpdates', 'runRunnerAction', 'runnerBlocked', 'editRunner', 'commitRunner', 'restoreRunnerField',
   'requiredSetupFailure', 'syncRunnerControls', 'firstRunReady', 'launchProcess', 'changedSettings', 'resetOverrides',
   'resetSetting', 'resetActiveSettingsTab', 'refreshPcChecks', 'saveConfig', 'settingValue', 'reviewLauncherImport',
   'resolvePendingImport', 'updateActionbar', 'firstRunPlayHint',
@@ -73,6 +73,25 @@ test('manual releases exclude updater calls and Agility even with a stale catalo
   s.boot.platform.updateMode = 'automatic'
   assert.match(s.updateMenu(), /check-update[^]*previous-versions/)
   assert.deepEqual(runtimePlan(catalog, undefined, {}).recommended, catalog)
+})
+
+test('notify mode checks VODKA releases and links to them, but never installs', async () => {
+  const s = fixture()
+  s.boot.platform.updateMode = 'notify'
+  s.drawUpdateUi = () => {}
+  s.showCheckResult = text => s.calls.push(['result', text])
+  s.invoke = async (key, args) => {
+    s.calls.push([key, args])
+    return { updateAvailable: true, latestVersion: '0.7.7', currentVersion: '0.7.6', notes: '', releaseName: 'v0.7.7' }
+  }
+  const menu = s.updateMenu()
+  assert.match(menu, /check-update[^]*data-link="releases"/)
+  assert.doesNotMatch(menu, /previous-versions|review-update/)
+  await s.checkForUpdates(true)
+  await s.showPreviousVersions()
+  await s.installUpdate('0.7.7')
+  assert.deepEqual(s.calls.map(call => call[0]), ['result', 'check_update', 'result'])
+  assert.equal(s.updateInfo.latestVersion, '0.7.7')
 })
 
 test('dry check, denied consent, confirmed install and failed recheck stay distinct', async () => {
