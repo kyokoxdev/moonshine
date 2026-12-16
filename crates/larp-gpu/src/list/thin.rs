@@ -1905,6 +1905,18 @@ plain! {
     WAIT_VALUE64 wait_value64 = super::wait_value64, (address: u64, comparison: u32, reference: u64, flags: u32);
     SYNC_CACHE sync_cache = super::sync_cache, (flags: u32, control: u32, address: u64, size: u64);
     SYNC_WAIT sync_wait = super::sync_wait, (flags: u32, control: u32, address: u64, size: u64);
+    SHADING_RATE shading_rate_word = state::shading_rate_word, (word: u64);
+}
+
+/// Slot 124: the title's `RSSetShadingRate` (`crate::vrs`), its combiners
+/// copied now (they are on the title's stack); nothing while `LARP_VRS` is off.
+extern "system" fn shading_rate(this: This, base: u32, combiners: *const [u32; 2]) {
+    if crate::vrs::mode() == crate::vrs::VrsMode::Off {
+        return;
+    }
+    // SAFETY: the title passes null or two combiners.
+    let combiners = (!combiners.is_null()).then(|| unsafe { combiners.read_unaligned() });
+    shading_rate_word(this, crate::vrs::pack_shading_rate(base, combiners));
 }
 
 const fn after(n: u64) -> u64 {
@@ -2708,7 +2720,8 @@ const MINE: [(usize, *const ()); 56] = [
     (33, super::ignored_state as *const ()),
     (34, super::ignored_state as *const ()),
     (73, super::ignored_state as *const ()),
-    (124, super::ignored_state as *const ()),
+    // `LARP_VRS` (`crate::vrs`): kept as it is while that is off.
+    (124, shading_rate as *const ()),
 ];
 
 #[cfg(test)]
