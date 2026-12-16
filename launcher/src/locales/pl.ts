@@ -1360,5 +1360,11 @@ export default {
   "Max Anisotropic Filtering": "Maks. filtrowanie anizotropowe",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Ogranicza filtrowanie anizotropowe tekstur gry (LARP_MAX_ANISO). 4 oszczędza przepustowość pamięci na kartach 4 GB przy niewielkiej widocznej różnicy; puste zachowuje 16x gry.",
   "Ray Tracing": "Ray tracing",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Wyłączone nie buduje struktur ray tracingu (LARP_RT=off) i zastępuje brakujące światło odbite oraz odbicia lekkim zamiennikiem (LARP_AMBIENT*). Eksperymentalne: dla kart 4 GB, którym z ray tracingiem brakuje pamięci lub czasu."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Wyłączone nie buduje struktur ray tracingu (LARP_RT=off) i zastępuje brakujące światło odbite oraz odbicia lekkim zamiennikiem (LARP_AMBIENT*). Eksperymentalne: dla kart 4 GB, którym z ray tracingiem brakuje pamięci lub czasu.",
+  "Texture thinning when VRAM is full": "Odchudzanie tekstur przy pełnej VRAM",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Jak mocno odchudzane są strumieniowane tekstury, gdy GPU przekracza cel pamięci lub przelewa się do RAM systemu (LARP_CARD_OVER_MOST). Domyślnie 3 na kartach poniżej 7 GB, co obniża też o poziom najbliższe tekstury, by karta przestała się przelewać; 2 zostawia najbliższe w całości, jak wcześniej.",
+  "Default (3 under 7 GB)": "Domyślnie (3 poniżej 7 GB)",
+  "2: nearest whole": "2: najbliższe w całości",
+  "3: nearest a level lower": "3: najbliższe o poziom niżej",
+  "4: most": "4: najwięcej"
 } satisfies Record<string, string>

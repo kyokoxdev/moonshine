@@ -1612,5 +1612,11 @@ export default {
   "Max Anisotropic Filtering": "Макс. анизотропная фильтрация",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Ограничивает анизотропную фильтрацию текстур игры (LARP_MAX_ANISO). 4 экономит пропускную способность памяти на видеокартах с 4 ГБ почти без видимой разницы; пустое значение оставляет 16x игры.",
   "Ray Tracing": "Трассировка лучей",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Выкл. не строит структуры трассировки лучей (LARP_RT=off) и заменяет недостающий отражённый свет и отражения лёгкой заменой (LARP_AMBIENT*). Экспериментально: для видеокарт с 4 ГБ, которым с трассировкой лучей не хватает памяти или времени."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Выкл. не строит структуры трассировки лучей (LARP_RT=off) и заменяет недостающий отражённый свет и отражения лёгкой заменой (LARP_AMBIENT*). Экспериментально: для видеокарт с 4 ГБ, которым с трассировкой лучей не хватает памяти или времени.",
+  "Texture thinning when VRAM is full": "Прореживание текстур при заполненной видеопамяти",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Насколько прореживаются потоковые текстуры, пока GPU превышает целевой объём памяти или выгружает данные в ОЗУ (LARP_CARD_OVER_MOST). По умолчанию 3 на картах меньше 7 ГБ: ближайшие текстуры тоже понижаются на уровень, чтобы карта перестала выгружать; 2 оставляет ближайшие текстуры целыми, как раньше.",
+  "Default (3 under 7 GB)": "По умолчанию (3 при менее 7 ГБ)",
+  "2: nearest whole": "2: ближние целиком",
+  "3: nearest a level lower": "3: ближние на уровень ниже",
+  "4: most": "4: максимум"
 } satisfies Record<string, string>

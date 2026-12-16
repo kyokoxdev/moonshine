@@ -1597,5 +1597,11 @@ export default {
   "Max Anisotropic Filtering": "最大非等向性過濾",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "限制遊戲材質的非等向性過濾 (LARP_MAX_ANISO)。4 可在 4 GB 顯示卡上節省記憶體頻寬，畫面差異很小；留空則保留遊戲的 16x。",
   "Ray Tracing": "光線追蹤",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "關閉時不建立光線追蹤結構 (LARP_RT=off)，並以低成本的替代光照補上缺少的反彈光與反射 (LARP_AMBIENT*)。實驗性：適用於開啟光線追蹤時記憶體或時間不足的 4 GB 顯示卡。"
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "關閉時不建立光線追蹤結構 (LARP_RT=off)，並以低成本的替代光照補上缺少的反彈光與反射 (LARP_AMBIENT*)。實驗性：適用於開啟光線追蹤時記憶體或時間不足的 4 GB 顯示卡。",
+  "Texture thinning when VRAM is full": "顯示記憶體已滿時的材質精簡",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "當 GPU 超出記憶體目標或溢出到系統記憶體時，串流材質精簡的程度 (LARP_CARD_OVER_MOST)。7 GB 以下顯示卡預設為 3，會將最近的材質也降一級，讓顯示卡不再溢出；2 則像以前一樣保留最近材質的完整細節。",
+  "Default (3 under 7 GB)": "預設 (7 GB 以下為 3)",
+  "2: nearest whole": "2：最近的保持完整",
+  "3: nearest a level lower": "3：最近的降一級",
+  "4: most": "4：最大"
 } satisfies Record<string, string>

@@ -1360,5 +1360,11 @@ export default {
   "Max Anisotropic Filtering": "Filtrado anisotrópico máximo",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Limita el filtrado anisotrópico de las texturas del juego (LARP_MAX_ANISO). 4 ahorra ancho de banda de memoria en GPU de 4 GB con poca diferencia visible; vacío mantiene el 16x del juego.",
   "Ray Tracing": "Trazado de rayos",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Desactivado no crea estructuras de trazado de rayos (LARP_RT=off) y sustituye la luz rebotada y los reflejos que faltan por una aproximación ligera (LARP_AMBIENT*). Experimental: para GPU de 4 GB que se quedan sin memoria o tiempo con el trazado de rayos activado."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Desactivado no crea estructuras de trazado de rayos (LARP_RT=off) y sustituye la luz rebotada y los reflejos que faltan por una aproximación ligera (LARP_AMBIENT*). Experimental: para GPU de 4 GB que se quedan sin memoria o tiempo con el trazado de rayos activado.",
+  "Texture thinning when VRAM is full": "Reducción de texturas con la VRAM llena",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Cuánto se reducen las texturas en streaming cuando la GPU supera su objetivo de memoria o desborda a la RAM del sistema (LARP_CARD_OVER_MOST). Por defecto es 3 en GPU de menos de 7 GB, lo que también baja un nivel las texturas más cercanas para que la tarjeta deje de desbordar; 2 mantiene completas las más cercanas, como antes.",
+  "Default (3 under 7 GB)": "Predeterminado (3 con menos de 7 GB)",
+  "2: nearest whole": "2: cercanas completas",
+  "3: nearest a level lower": "3: cercanas un nivel menos",
+  "4: most": "4: máximo"
 } satisfies Record<string, string>

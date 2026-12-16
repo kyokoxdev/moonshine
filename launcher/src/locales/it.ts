@@ -1360,5 +1360,11 @@ export default {
   "Max Anisotropic Filtering": "Filtro anisotropico massimo",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Limita il filtro anisotropico delle texture del gioco (LARP_MAX_ANISO). 4 risparmia banda di memoria sulle GPU da 4 GB con poca differenza visibile; vuoto mantiene il 16x del gioco.",
   "Ray Tracing": "Ray tracing",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Disattivato non crea strutture di ray tracing (LARP_RT=off) e sostituisce la luce indiretta e i riflessi mancanti con un'approssimazione leggera (LARP_AMBIENT*). Sperimentale: per GPU da 4 GB che esauriscono memoria o tempo con il ray tracing attivo."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Disattivato non crea strutture di ray tracing (LARP_RT=off) e sostituisce la luce indiretta e i riflessi mancanti con un'approssimazione leggera (LARP_AMBIENT*). Sperimentale: per GPU da 4 GB che esauriscono memoria o tempo con il ray tracing attivo.",
+  "Texture thinning when VRAM is full": "Riduzione delle texture con VRAM piena",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "Quanto vengono ridotte le texture in streaming quando la GPU supera il suo obiettivo di memoria o riversa nella RAM di sistema (LARP_CARD_OVER_MOST). Il predefinito è 3 sulle GPU sotto i 7 GB, che abbassa di un livello anche le texture più vicine così la scheda smette di riversare; 2 mantiene intatte le più vicine, come prima.",
+  "Default (3 under 7 GB)": "Predefinito (3 sotto 7 GB)",
+  "2: nearest whole": "2: vicine intatte",
+  "3: nearest a level lower": "3: vicine un livello sotto",
+  "4: most": "4: massimo"
 } satisfies Record<string, string>

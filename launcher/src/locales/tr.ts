@@ -1360,5 +1360,11 @@ export default {
   "Max Anisotropic Filtering": "Maks. anizotropik filtreleme",
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Oyunun dokularının anizotropik filtrelemesini sınırlar (LARP_MAX_ANISO). 4, 4 GB GPU'larda az görünür farkla bellek bant genişliğinden tasarruf eder; boş bırakmak oyunun 16x değerini korur.",
   "Ray Tracing": "Işın izleme",
-  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Kapalı, ışın izleme yapıları oluşturmaz (LARP_RT=off) ve eksik yansıyan ışığı ve yansımaları hafif bir yedekle doldurur (LARP_AMBIENT*). Deneysel: ışın izleme açıkken belleği veya süresi yetmeyen 4 GB GPU'lar için."
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Kapalı, ışın izleme yapıları oluşturmaz (LARP_RT=off) ve eksik yansıyan ışığı ve yansımaları hafif bir yedekle doldurur (LARP_AMBIENT*). Deneysel: ışın izleme açıkken belleği veya süresi yetmeyen 4 GB GPU'lar için.",
+  "Texture thinning when VRAM is full": "VRAM dolunca doku inceltme",
+  "How far streamed textures are thinned while the GPU is past its memory target or spilling into system RAM (LARP_CARD_OVER_MOST). Default is 3 on GPUs under 7 GB, which also lowers the nearest textures a level so the card stops spilling; 2 keeps the nearest textures whole, as before.": "GPU bellek hedefini aştığında veya sistem RAM'ine taştığında akış dokularının ne kadar inceltileceği (LARP_CARD_OVER_MOST). 7 GB altı GPU'larda varsayılan 3'tür ve kartın taşmayı bırakması için en yakın dokuları da bir seviye düşürür; 2 en yakın dokuları eskisi gibi tam bırakır.",
+  "Default (3 under 7 GB)": "Varsayılan (7 GB altında 3)",
+  "2: nearest whole": "2: en yakınlar tam",
+  "3: nearest a level lower": "3: en yakınlar bir seviye düşük",
+  "4: most": "4: en fazla"
 } satisfies Record<string, string>
