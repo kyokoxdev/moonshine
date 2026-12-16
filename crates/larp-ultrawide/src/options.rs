@@ -2,7 +2,7 @@
 use crate::sys::dll_dir;
 
 const INI_NAME: &str = "uw-options.ini";
-const HEADER: &str = "// title ultrawide options for VIctory. Edit, save, then start the game again.
+const HEADER: &str = "// title ultrawide options for VODKA. Edit, save, then start the game again.
 // Anything left empty (or missing) is ignored: its effect is simply not applied.
 // This file is created once; updates only add options that are missing, they never change your values.
 ";
@@ -50,7 +50,7 @@ loading_art = fit
 "),
     ("disable_upscaling", "
 // Turn off upscaling so the game renders at full native resolution (sharper, heavier on the GPU):
-// full = disable all game and VIctory upscaling (FSR, DLSS, etc.; leaves external mods alone),
+// full = disable all game and VODKA upscaling (FSR, DLSS, etc.; leaves external mods alone),
 // game = disable only the game's own built-in upscaling, off or empty = unchanged.
 disable_upscaling = off
 "),

@@ -103,6 +103,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_THIN_TRACE_MS",
     "LARP_PSO_BIND_TRACE_US",
     "LARP_PSO_PREBIND",
+    "LARP_PSO_REST",
     "LARP_BG_ECORES",
     "LARP_PIPELINE_BANNER",
     // Scheduling and input switches do not change a PSO (hodenbaer #1201).

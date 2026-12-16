@@ -928,6 +928,7 @@ fn sweep() {
         return;
     }
     crate::pipeline::save_lists_soon();
+    crate::pipeline::rest_idle();
     crate::drivercache::start();
     crate::memory::trim_idle();
     crate::shadow::let_go_idle();
@@ -3764,7 +3765,9 @@ impl Drop for Scratch {
     }
 }
 
-const SCRATCH_CHUNK: u64 = 4 << 20;
+/// A list's chunks after its first. 4 MiB each kept most of 233 MB of card memory for lists
+/// that had just outgrown [`SCRATCH_FIRST`]; a list that needs more takes several.
+const SCRATCH_CHUNK: u64 = 1 << 20;
 /// A list's first chunk: most
 /// lists put a few constants or a rectangle's corners there, and every
 /// list that did took 4 MiB of the PC's memory for it.

@@ -485,7 +485,9 @@ pub(super) fn build(
     if launch.rt_off_skip != crate::settings::DEFAULT
         && crate::config::RT_OFF_SKIPS.contains(&launch.rt_off_skip.as_str())
     {
-        child.env("LARP_RT_OFF_SKIP", &launch.rt_off_skip);
+        // The choices add to the engine's default, which has `skinning` too.
+        let skip = &launch.rt_off_skip;
+        child.env("LARP_RT_OFF_SKIP", if skip == "0" { skip.clone() } else { format!("{skip},skinning") });
     }
     if let Some(mb) = launch.kept_mips_mb {
         child.env("LARP_KEPT_MIPS_MB", mb.to_string());

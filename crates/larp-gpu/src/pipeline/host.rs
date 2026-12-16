@@ -195,7 +195,7 @@ impl GraphicsState {
 
 impl GraphicsState {
     /// Whether the draws are a pass over the screen: no vertex input, no
-    /// depth or stencil, a target (after VIctory-xmem's `screen_pass`).
+    /// depth or stencil, a target (after lobomfz's `screen_pass`).
     fn screen_pass(&self) -> bool {
         self.inputs.is_empty()
             && (self.depth_format == DXGI_FORMAT_UNKNOWN
@@ -204,7 +204,7 @@ impl GraphicsState {
             && self.topology == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE
     }
 
-    /// `LARP_VRS` (`crate::vrs`, from VIctory-xmem 38149a6 by chefulano):
+    /// `LARP_VRS` (`crate::vrs`, from lobomfz's fork 38149a6 by chefulano):
     /// whether the pipeline's draws stay at the full rate, and else whether
     /// they are blended or opaque world draws a coarser rate may take.
     fn vrs_flags(&self, bound: &[Stage], quad: bool) -> (bool, bool, bool) {
@@ -257,7 +257,7 @@ fn integer_format(f: DXGI_FORMAT) -> bool {
     )
 }
 
-// Adapted from hodenbaer #1498 (8ebc2323) and TokyoMkt #1043 via CGBJ/VIctory.
+// Adapted from hodenbaer #1498 (8ebc2323) and TokyoMkt #1043 via CGBJ's fork.
 /// Both pixel outputs feed RT0 when a blend factor uses source 1.
 fn dual_source(t: &D3D12_RENDER_TARGET_BLEND_DESC) -> bool {
     t.BlendEnable.as_bool()
@@ -1031,6 +1031,11 @@ impl FirstBind {
         result
     }
 
+    /// Another object is at its place: the next bind is a first one.
+    pub(super) fn reset(&self) {
+        self.0.store(false, std::sync::atomic::Ordering::Release);
+    }
+
     #[cfg(test)]
     fn done(&self) -> bool {
         self.0.load(std::sync::atomic::Ordering::Acquire)
@@ -1092,10 +1097,11 @@ pub(crate) struct HostPipeline {
     pub(crate) compute: bool,
     /// A mesh pipeline (graphics without vertex input).
     pub(crate) mesh: bool,
-    pub(crate) pso: ID3D12PipelineState,
+    pub(crate) pso: super::rest::Pso,
+    /// The name of its blob (`super::blobs::name`): what the PSO is made from.
+    pub(super) blob: Box<str>,
     pub(crate) root: ID3D12RootSignature,
-    /// Pre-cast `IUnknown` handles so `State::bind` skips COM `QueryInterface` per switch (`larpcity/larp#4234`).
-    pub(crate) pso_unk: Option<windows::core::IUnknown>,
+    /// Pre-cast `IUnknown` handle so `State::bind` skips COM `QueryInterface` per switch (`larpcity/larp#4234`).
     pub(crate) root_unk: Option<windows::core::IUnknown>,
     /// Vertex, then pixel stage, or the compute stage.
     pub(crate) stages: Vec<Stage>,
@@ -1138,8 +1144,8 @@ pub(crate) struct HostPipeline {
     /// off, not dispatched ([`rt_off_skip`]).
     pub(crate) rt_off_skip: bool,
     /// With host ray tracing off, a global UAV barrier before and after
-    /// each of its dispatches ([`rt_off_barrier`]).
-    pub(crate) rt_off_barrier: bool,
+    /// each of its dispatches ([`own_barrier`]).
+    pub(crate) own_barrier: bool,
 }
 
 /// Whether compute program `hash` gets a global UAV barrier before and
@@ -1149,14 +1155,21 @@ pub(crate) struct HostPipeline {
 /// they were done, and tiles flickered black along geometry edges indoors
 /// and outdoors (larpcity/larp#4576, A/B tested on a GTX 1660 SUPER).
 /// `LARP_RT_OFF_BARRIER=0`: none.
-fn rt_off_barrier(hash: &str) -> bool {
-    hash == "bad01f53f53248e5"
-        && crate::rt::off()
-        && std::env::var("LARP_RT_OFF_BARRIER").map_or(true, |v| v.trim() != "0")
+///
+/// The auto-exposure histogram's program gets them always: the title clears
+/// the bins in the dispatch before it, on the same two buffers, with no
+/// barrier between. Where the card overlaps the two the histogram is wrong,
+/// the exposure runs away and the picture goes white (larpcity/larp#1156,
+/// vodka#2872: seen on Intel Arc, allowed on any card).
+fn own_barrier(hash: &str) -> bool {
+    hash == "214cae4f6e1ef745"
+        || hash == "bad01f53f53248e5"
+            && crate::rt::off()
+            && std::env::var("LARP_RT_OFF_BARRIER").map_or(true, |v| v.trim() != "0")
 }
 
 /// What [`rt_off_skip`] leaves out: `LARP_RT_OFF_SKIP`, a list of groups
-/// and program hashes (unset: `probes,cache`; `0` or `none`: nothing).
+/// and program hashes (unset: `probes,cache,skinning`; `0` or `none`: nothing).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct OffSkip {
     /// By [`OFF_GROUPS`].
@@ -1167,12 +1180,30 @@ struct OffSkip {
     hashes: Vec<String>,
 }
 
-/// The groups' names, in [`OffSkip::groups`] order. The first two are on
-/// when the list is unset; the others only when listed.
-const OFF_GROUPS: [&str; 6] = ["probes", "cache", "distant", "screen", "reflect", "shadows"];
+/// The groups' names, in [`OffSkip::groups`] order. `probes`, `cache` and
+/// `skinning` are on when the list is unset; the others only when listed.
+const OFF_GROUPS: [&str; 7] = ["probes", "cache", "distant", "screen", "reflect", "shadows", "skinning"];
+
+/// Every program of the title's `bvh_skinning`: they pose and unpack
+/// geometry for the ray-tracing structures, of which none is built with ray
+/// tracing off (`crate::rt::off`). `bvh_skinning_smh` (hair) is not among
+/// them. Found by Dathinel, by way of vix0e0e (GPL-3.0).
+const BVH_SKINNING: [&str; 41] = [
+    "023439f44041b689", "1a77e876755eff12", "207bf7d2f14a87e6", "2cb480030989538a",
+    "3cf39f4495b908d0", "409e2cddc90b6d0d", "4518151afe8c6c09", "60b09004fef7f2f1",
+    "64fe9fa3cb71d57f", "6b39336022e5e663", "71ab19b0a4669299", "75bd00da58a1615c",
+    "77edaab306206e9a", "81dc252c4d183e30", "822e62ded676ef45", "827b309e779552d7",
+    "82a2ad6d07417d36", "878933b499cfa14d", "8f9eb68d0c6dd5cf", "904e7a51e3fab26c",
+    "90a0692af4320129", "952fd529dd779b27", "96d1ef386a0ddcfb", "9db486cee396e315",
+    "9ffcaff533995118", "a567b9ef845fb680", "aff8936db59182b7", "b5a672a450b321e2",
+    "b8e420aac4197681", "c7213dc64c67638b", "c7aef9c89f12051f", "c968414adaaeb93d",
+    "ca2c77616107b128", "cb90a66c7fe122aa", "cd34b8dd52ee5c0c", "ced45910ad577dcb",
+    "d28b4922384831fe", "d3022ba8427bc72c", "dd24ff46af3ae6ee", "e06a21f3cea46973",
+    "f16876929fa64f9f",
+];
 
 fn off_skip_set(value: Option<&str>) -> OffSkip {
-    let set = value.unwrap_or("probes,cache");
+    let set = value.unwrap_or("probes,cache,skinning");
     let mut skip = OffSkip::default();
     for token in set.split(',').map(str::trim) {
         if let Some(i) = OFF_GROUPS.iter().position(|g| token.eq_ignore_ascii_case(g)) {
@@ -1197,7 +1228,7 @@ fn rt_off_groups() -> &'static OffSkip {
             tracing::info!(
                 groups = %on.join(","),
                 programs = %skip.hashes.join(","),
-                "host ray tracing off: programs whose rays can only miss are not dispatched (LARP_RT_OFF_SKIP: probes, cache, distant, screen, reflect, shadows or program hashes; 0: all run)"
+                "host ray tracing off: programs whose rays can only miss are not dispatched (LARP_RT_OFF_SKIP: probes, cache, distant, screen, reflect, shadows, skinning or program hashes; 0: all run)"
             );
         }
         skip
@@ -1207,8 +1238,10 @@ fn rt_off_groups() -> &'static OffSkip {
 /// The [`OFF_GROUPS`] index of compute program `hash`, if it is in one.
 fn off_group(hash: &str) -> Option<usize> {
     Some(match hash {
-        // indirect_light_probes:CS_Primary_RegisterAllocationRequests, _UpdateVirtualTable
-        "14264103296aa43a" | "715da27a0501263f" => 0,
+        // indirect_light_probes:CS_Primary_RegisterAllocationRequests, _UpdateVirtualTable,
+        // _GatherVBuffer_WithFar, _GatherCopy, _GatherCopy_WithDepthMoment, _ShadeCopy
+        "14264103296aa43a" | "715da27a0501263f" | "3592426e3e9142d8" | "cfd83392ec9ae408" | "ce33eeaaf36bce05"
+        | "4a1a6cda9de2974b" => 0,
         // indirect_light_probes:CS_IrradianceCache_RegisterAllocationRequests,
         // _UpdateVirtualTable, _GatherVBuffer_WithFar, _ShadowTrace_WithFar, _Shade
         "e07a678d3f79d4cd" | "5ff1c28eb25904c0" | "b58eb3ca6ee46427" | "f607780aa8e502d0" | "a53a7977fe762268" => 1,
@@ -1220,6 +1253,7 @@ fn off_group(hash: &str) -> Option<usize> {
         "6d7fe7745ab9c6d8" | "36f04a4ed0ad1d9b" => 4,
         // CS_RaytraceShadows_Mixed, CS_TraceShadowRays_Checkerboard, CS_LaserLightShadowRaytracing
         "0873f80dd84a3c5c" | "559d9f0184e15fe3" | "32ed072b9f845048" => 5,
+        _ if BVH_SKINNING.contains(&hash) => 6,
         _ => return None,
     })
 }
@@ -1235,7 +1269,8 @@ fn off_skipped(skip: &OffSkip, hash: &str) -> bool {
 /// - `probes`: the primary light probes' allocation. Their rays all miss and
 ///   take the sky's light, which then floods indoor floors, metal and glass
 ///   (pale blue frost, white sinks). Left unallocated, the per-frame table
-///   stays empty.
+///   stays empty, and their rays' gather and the copies behind it have no
+///   probe to work for.
 /// - `cache`: the world irradiance cache's passes, all misses too (the sky's
 ///   light on glass, steam and dust indoors), and their cost.
 /// - `distant`: the ray-traced distant shadows, which find nothing to shadow.
@@ -1251,6 +1286,8 @@ fn off_skipped(skip: &OffSkip, hash: &str) -> bool {
 ///   the programs after them read the frame before's (or the memory's) in
 ///   its place, which may show as stale light, reflections or shadow, as
 ///   `distant` did.
+/// - `skinning`: the geometry posed for the ray-tracing structures
+///   ([`BVH_SKINNING`]), which are not built.
 /// - a program's hash: any compute program, to try one from the card times.
 fn rt_off_skip(hash: &str) -> bool {
     if !crate::rt::off() {
@@ -1268,9 +1305,20 @@ fn rt_off_skip(hash: &str) -> bool {
 /// the unpromoted translation before building both the binding plan and the
 /// PSO. Shader hashes are stored as lowercase BLAKE3 prefixes by
 /// `shared_shader`.
-fn sun_tile_lean_compute_guard(shaders: &[Arc<Shader>]) -> bool {
-    const SUN_TILE_HASHES: [&str; 2] = ["2f03a2df10503cef", "9991e29feaa26e3e"];
-    matches!(shaders, [cs] if cs.stage == "compute" && SUN_TILE_HASHES.contains(&cs.hash.as_str()))
+const SUN_TILE_HASHES: [&str; 2] = ["2f03a2df10503cef", "9991e29feaa26e3e"];
+
+/// The title's auto-exposure programs, in the order they run: the luminance
+/// range's two downsamples, the histogram and its average. The first reads the
+/// range's floor from one row of its constants; a floor that reads 0 beside a
+/// cutscene's black bars takes the exposure to its ceiling and the picture to
+/// white (#40, #142), and promoted compute constants have no guard against
+/// such a read. One dispatch each a frame: the plain bindings cost nothing.
+const EXPOSURE_HASHES: [&str; 4] =
+    ["5e436c09d90ed218", "92298455bb30ed0e", "214cae4f6e1ef745", "e622b718b6d9b057"];
+
+fn lean_compute_guard(shaders: &[Arc<Shader>]) -> bool {
+    matches!(shaders, [cs] if cs.stage == "compute"
+        && (SUN_TILE_HASHES.contains(&cs.hash.as_str()) || EXPOSURE_HASHES.contains(&cs.hash.as_str())))
 }
 
 /// Retry only an invalid layout that still has promotions to remove.
@@ -1295,12 +1343,9 @@ impl HostPipeline {
     /// state `g`, or for one compute shader. With `quad`, the quad mask
     /// variant of the graphics one (`super::quad_pipeline`).
     pub(crate) fn new(shaders: &[Arc<Shader>], g: Option<&GraphicsState>, quad: bool) -> Option<HostPipeline> {
-        let lean = sun_tile_lean_compute_guard(shaders);
+        let lean = lean_compute_guard(shaders);
         if lean {
-            static LOGGED: std::sync::Once = std::sync::Once::new();
-            LOGGED.call_once(|| {
-                tracing::info!(?shaders, "sun-tile guard active: using unpromoted bindings");
-            });
+            tracing::info!(shader = %shaders[0].hash, "sun-tile or exposure program: using unpromoted bindings");
         }
         Self::build(shaders, g, quad, false, lean)
     }
@@ -1977,16 +2022,15 @@ impl HostPipeline {
                 let word = stage.translated().host.user_data.iter().find(|u| u.root == base)?;
                 Some((param, word.index))
             });
-            let pso_unk = pso.cast::<windows::core::IUnknown>().ok();
             let root_unk = root.cast::<windows::core::IUnknown>().ok();
             return Some(HostPipeline {
+                blob: name.as_str().into(),
                 bind_trace: BindTrace::new(name),
                 first_bind: FirstBind::default(),
                 compute: true,
                 mesh: false,
-                pso,
+                pso: super::rest::Pso::new(pso),
                 root,
-                pso_unk,
                 root_unk,
                 stages: bound,
                 name: format!("{shaders:?}").into(),
@@ -2004,7 +2048,7 @@ impl HostPipeline {
                 card_name: std::sync::OnceLock::new(),
                 group_base,
                 rt_off_skip: compute.is_some_and(|cs| rt_off_skip(&cs.hash)),
-                rt_off_barrier: compute.is_some_and(|cs| rt_off_barrier(&cs.hash)),
+                own_barrier: compute.is_some_and(|cs| own_barrier(&cs.hash)),
             });
         }
         let Some(g) = g else {
@@ -2051,16 +2095,15 @@ impl HostPipeline {
             };
             tracing::trace!(?shaders, "host mesh pipeline: made");
             crate::host::name(&pso, || format!("{shaders:?}"));
-            let pso_unk = pso.cast::<windows::core::IUnknown>().ok();
             let root_unk = root.cast::<windows::core::IUnknown>().ok();
             return Some(HostPipeline {
+                blob: name.as_str().into(),
                 bind_trace: BindTrace::new(name),
                 first_bind: FirstBind::default(),
                 compute: false,
                 mesh: true,
-                pso,
+                pso: super::rest::Pso::new(pso),
                 root,
-                pso_unk,
                 root_unk,
                 stages: bound,
                 name: format!("{shaders:?}").into(),
@@ -2078,7 +2121,7 @@ impl HostPipeline {
                 card_name: std::sync::OnceLock::new(),
                 group_base: None,
                 rt_off_skip: false,
-                rt_off_barrier: false,
+                own_barrier: false,
             });
         }
 
@@ -2205,16 +2248,15 @@ impl HostPipeline {
             "host pipeline: graphics state"
         );
         let (inputs, input_ranges) = input_layout(if zero_gs_rect { Vec::new() } else { g.elements() });
-        let pso_unk = pso.cast::<windows::core::IUnknown>().ok();
         let root_unk = root.cast::<windows::core::IUnknown>().ok();
         Some(HostPipeline {
+            blob: blob.as_str().into(),
             bind_trace: BindTrace::new(blob),
             first_bind: FirstBind::default(),
             compute: false,
             mesh: false,
-            pso,
+            pso: super::rest::Pso::new(pso),
             root,
-            pso_unk,
             root_unk,
             stages: bound,
             name: format!("{shaders:?}").into(),
@@ -2237,7 +2279,7 @@ impl HostPipeline {
             card_name: std::sync::OnceLock::new(),
             group_base: None,
             rt_off_skip: false,
-            rt_off_barrier: false,
+            own_barrier: false,
             state: g.draw_state(depth_bounds),
         })
     }
@@ -2672,12 +2714,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rt_off_skip_defaults_to_probes_and_cache() {
+    fn rt_off_skip_defaults_to_probes_cache_and_skinning() {
         let skip = off_skip_set(None);
-        assert_eq!(skip.groups, [true, true, false, false, false, false]);
+        assert_eq!(skip.groups, [true, true, false, false, false, false, true]);
         assert!(skip.hashes.is_empty());
         assert!(off_skipped(&skip, "14264103296aa43a"));
         assert!(off_skipped(&skip, "a53a7977fe762268"));
+        assert!(off_skipped(&skip, "3592426e3e9142d8"));
+        assert!(BVH_SKINNING.iter().all(|hash| off_skipped(&skip, hash)));
+        // bvh_skinning_smh:CSGenerateHairVB
+        assert!(!off_skipped(&skip, "72f552f4553fb5f9"));
         assert!(!off_skipped(&skip, "a1b20bc47e3c9597"));
         assert!(!off_skipped(&skip, "f22a76fcb967ee59"));
         assert_eq!(off_skip_set(Some("0")), OffSkip::default());
@@ -2687,18 +2733,19 @@ mod tests {
     #[test]
     fn rt_off_skip_takes_the_new_groups_only_when_listed() {
         let skip = off_skip_set(Some("probes, cache,Screen,reflect,shadows"));
-        assert_eq!(skip.groups, [true, true, false, true, true, true]);
+        assert_eq!(skip.groups, [true, true, false, true, true, true, false]);
         for hash in ["f22a76fcb967ee59", "6d7fe7745ab9c6d8", "36f04a4ed0ad1d9b", "0873f80dd84a3c5c", "559d9f0184e15fe3", "32ed072b9f845048"] {
             assert!(off_skipped(&skip, hash), "{hash}");
         }
         assert!(!off_skipped(&skip, "a1b20bc47e3c9597"));
         assert!(!off_skipped(&skip, "bad01f53f53248e5"));
+        assert!(!off_skipped(&skip, BVH_SKINNING[0]));
     }
 
     #[test]
     fn rt_off_skip_takes_program_hashes() {
         let skip = off_skip_set(Some("cache,DEADBEEF00112233,deadbeef00112233,123,zzzzzzzzzzzzzzzz"));
-        assert_eq!(skip.groups, [false, true, false, false, false, false]);
+        assert_eq!(skip.groups, [false, true, false, false, false, false, false]);
         assert_eq!(skip.hashes, ["deadbeef00112233"]);
         assert!(off_skipped(&skip, "deadbeef00112233"));
         assert!(!off_skipped(&skip, "14264103296aa43a"));
@@ -2720,22 +2767,28 @@ mod tests {
     }
 
     #[test]
-    fn sun_tile_compute_guard_applies_across_vendors() {
-        for hash in ["2f03a2df10503cef", "9991e29feaa26e3e"] {
+    fn lean_compute_guard_applies_across_vendors() {
+        for hash in SUN_TILE_HASHES.into_iter().chain(EXPOSURE_HASHES) {
             let shaders = [guard_shader("compute", hash)];
-            assert!(sun_tile_lean_compute_guard(&shaders));
+            assert!(lean_compute_guard(&shaders));
         }
     }
 
     #[test]
-    fn sun_tile_compute_guard_excludes_other_pipelines() {
+    fn lean_compute_guard_excludes_other_pipelines() {
         let other = [guard_shader("compute", "2f03a2df10503cee")];
-        assert!(!sun_tile_lean_compute_guard(&other));
+        assert!(!lean_compute_guard(&other));
         for stage in ["vertex", "pixel", "mesh"] {
-            for hash in ["2f03a2df10503cef", "9991e29feaa26e3e"] {
-                assert!(!sun_tile_lean_compute_guard(&[guard_shader(stage, hash)]));
+            for hash in SUN_TILE_HASHES.into_iter().chain(EXPOSURE_HASHES) {
+                assert!(!lean_compute_guard(&[guard_shader(stage, hash)]));
             }
         }
+    }
+
+    #[test]
+    fn exposure_histogram_is_ordered_after_its_clear_on_every_card() {
+        assert!(own_barrier("214cae4f6e1ef745"));
+        assert!(!own_barrier("d511f57ab09c0a90"));
     }
 
     #[test]
@@ -2769,7 +2822,7 @@ mod tests {
         }
     }
 
-    // hodenbaer's #1498 controls for TokyoMkt's #1043 (CGBJ/VIctory).
+    // hodenbaer's #1498 controls for TokyoMkt's #1043 (CGBJ's fork).
     #[test]
     fn dual_source_blending_disables_only_unused_independent_targets() {
         let mut g = GraphicsState::default();

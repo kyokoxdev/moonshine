@@ -502,18 +502,9 @@ impl Pending {
         }
     }
 
-    /// Makes the host pipeline, and keeps it if it is a compute pipeline,
-    /// if a draw has asked for it or if it cannot be made (which is kept
-    /// as the answer); a graphics pipeline nothing has asked for is
-    /// released, its blob on disk, and stands as not queued again. That
-    /// choice is made under the queue's lock, where a first ask queues it
-    /// ([`start`]): an ask before the choice is seen by it, and one after
-    /// finds the pipeline not queued.
-    fn make(&self, prebind_on_worker: bool) {
-        if self.made.get().is_some() {
-            return;
-        }
-        let host = || match &self.base {
+    /// The host pipeline, made now.
+    fn build(&self) -> Option<HostPipeline> {
+        match &self.base {
             _ if self.shaders.iter().any(|shader| left_out_on_amd(&shader.hash)) => {
                 tracing::info!(pipeline = %self.key, "skipping AMD glass prepass (LARP_AMD_GLASS_PREPASS=1 forces compilation)");
                 None
@@ -528,7 +519,21 @@ impl Pending {
                 }
                 made
             }
-        };
+        }
+    }
+
+    /// Makes the host pipeline, and keeps it if it is a compute pipeline,
+    /// if a draw has asked for it or if it cannot be made (which is kept
+    /// as the answer); a graphics pipeline nothing has asked for is
+    /// released, its blob on disk, and stands as not queued again. That
+    /// choice is made under the queue's lock, where a first ask queues it
+    /// ([`start`]): an ask before the choice is seen by it, and one after
+    /// finds the pipeline not queued.
+    fn make(&self, prebind_on_worker: bool) {
+        if self.made.get().is_some() {
+            return;
+        }
+        let host = || self.build();
         // A graphics pipeline nothing has asked for is made only for its
         // blob (released below), so not at all when its blob is there
         // already (`super::blobs::unless_on_disk` or `super::manifest`): at a
@@ -1677,6 +1682,70 @@ pub(crate) fn shared(p: Pending) -> Arc<Pending> {
         .entry(key)
         .or_insert_with(|| Arc::new(p))
         .clone()
+}
+
+/// The most PSOs a round of [`rest_idle`] lets go, and the time between rounds.
+const REST_MOST: usize = 256;
+const REST_EVERY_MS: u64 = 10_000;
+
+/// While the card is past its target, the code of pipelines idle longest makes room for the
+/// next ones' (`super::rest`), on a thread of its own. `LARP_PSO_REST=0` turns it off.
+pub(super) fn rest_idle() {
+    static ON: OnceLock<bool> = OnceLock::new();
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    let now = crate::host::now_ms();
+    if now < NEXT.load(Ordering::Relaxed)
+        || !*ON.get_or_init(|| std::env::var_os("LARP_PSO_REST").is_none_or(|v| v != "0"))
+        || !crate::cardmem::figures().is_some_and(|f| f.budget != 0 && f.used >= f.target())
+        || BUSY.swap(true, Ordering::Acquire)
+    {
+        return;
+    }
+    NEXT.store(now + REST_EVERY_MS, Ordering::Relaxed);
+    let spawned = std::thread::Builder::new().name("larp-pipelines-rest".into()).spawn(|| {
+        rest_round(crate::frame::current());
+        BUSY.store(false, Ordering::Release);
+    });
+    if spawned.is_err() {
+        BUSY.store(false, Ordering::Release);
+    }
+}
+
+fn rest_round(now: u64) {
+    let mut idle: Vec<(u64, Arc<Pending>)> = {
+        let shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(shared) = shared.as_ref() else { return };
+        shared.values().filter_map(|p| Some((peek(p)?.pso.idle(now)?, p.clone()))).collect()
+    };
+    let waiting = idle.len();
+    idle.sort_by_key(|&(used, _)| used);
+    let began = Instant::now();
+    let mut rested = 0;
+    for (_, pending) in &idle {
+        if rested == REST_MOST {
+            break;
+        }
+        let Some(p) = peek(pending) else { continue };
+        // Without its blob the driver would compile it again, for up to seconds.
+        if !super::blobs::on_disk(&p.blob) {
+            continue;
+        }
+        rested += usize::from(p.pso.rest(now, || {
+            let again = pending.build();
+            forget_described();
+            let pso = again.filter(|again| again.blob == p.blob).and_then(|again| again.pso.take());
+            if pso.is_some() {
+                p.first_bind.reset();
+            } else {
+                tracing::warn!(shaders = %p.name, "pipelines: one let go while idle was not made again, its draws are left out until it is");
+            }
+            pso
+        }));
+    }
+    if rested != 0 {
+        tracing::info!(rested, idle = waiting, ms = began.elapsed().as_millis() as u64, "pipelines: idle ones' code let go from the card");
+    }
 }
 
 /// Hands `p` to the workers unless it is queued or made, or one of its

@@ -2604,8 +2604,8 @@ fn host_texture(
 /// sampled texture only its reads. The system already ranks such textures
 /// HIGH with their size in the low 16 bits; the top of the bucket ranks them
 /// above that. (Alias pool heaps get plain HIGH in `crate::poolheap`;
-/// placed textures take their heap's.) After VIctory LITE Steel's
-/// `VICTORY_RESIDENCY_PRIORITY` (GPL-3.0).
+/// placed textures take their heap's.) After the residency
+/// priority of Jayopur's 4 GB build (GPL-3.0).
 #[cfg(windows)]
 fn keep_drawn_resident(
     device: &windows::Win32::Graphics::Direct3D12::ID3D12Device10,

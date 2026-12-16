@@ -535,7 +535,7 @@ fn parse_power_limits(text: &str) -> Vec<(f64, f64)> {
 /// A card held well under its own power limit: most 4 GB RTX cards are
 /// laptop GPUs, which Windows' power plan, battery and the maker's app hold
 /// at a fraction of their limit (a 3050 Ti laptop at 35 of 95 W), and the
-/// title is limited by the GPU. (After VIctory LITE Steel's launcher,
+/// title is limited by the GPU. (After the launcher of Jayopur's 4 GB build,
 /// GPL-3.0.)
 fn check_power(facts: &Facts) -> Option<Check> {
     if facts.vendor != 0x10de {

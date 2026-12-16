@@ -228,7 +228,8 @@ function Invoke-VirageRun([string]$Cache, [switch]$CaptureVisuals) {
     $candidate = $reports[0].DirectoryName
     $report = Read-VirageReport $candidate
     $portLog = if ($report.launch.port_log) { Join-Path $candidate $report.launch.port_log }
-    Assert-RuntimeLog -Path (Join-Path $candidate 'victory.log') -PortLog $portLog
+    # Virage names the runtime's log after the original layer.
+    Assert-RuntimeLog -Path (Join-Path $candidate '*ctory.log' -Resolve) -PortLog $portLog
     if ($CaptureVisuals) {
         $manifest = Join-Path $candidate 'visuals\manifest.json'
         if (-not (Get-Content -Raw -Encoding UTF8 -LiteralPath $manifest | ConvertFrom-Json).captures) {

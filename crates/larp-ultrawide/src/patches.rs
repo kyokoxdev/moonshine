@@ -149,7 +149,7 @@ fn menu_cave(w: u32, h: u32, s: f64, state: usize) -> Vec<u8> {
 /// The settings' output size (+0x204/+0x208, from settings.xml, matched against the mode list) handed to the screen
 /// size setter at +0x224352b. The saved size can be stale (e.g. 3440x1440 after switching to 7680x4320: no mode
 /// matches and the title falls back to 2560x1440), so write the size asked for into the settings and set it, as
-/// VIctory's VICTORY_OUTPUT does (its output_code, but that one only takes the title's own modes).
+/// The original layer's output option does (its output_code, but that one only takes the title's own modes).
 fn output_code(rx: u32, ry: u32) -> Vec<u8> {
     const AT: usize = 0x224352b;
     const LEN: usize = 61;
@@ -248,7 +248,7 @@ fn resolution((rx, ry): (u32, u32), (uw, uh): (u32, u32), pool_px: Option<u64>, 
             // Its allocator keeps the size in 32 bits (+0x554f6d3), so stay under 4 GB (8796 MB wrapped to 604 MB).
             x_size = ((x_size * px / (3840 * 2160) + 0xfffff) & !0xfffff).min(0xfff0_0000);
             p.push((heap(0x50), x_cur, x_size.to_le_bytes().to_vec()));
-            // Even 4 GB is not enough for native 8K (VICTORY_RENDER_SCALE=1). The target allocator (+0x193e1df) can take
+            // Even 4 GB is not enough for native 8K (render scale 1). The target allocator (+0x193e1df) can take
             // title memory directly (+0x5f3fcc0) and only falls back to that heap when the call fails; the game picks
             // that path per resource (flag 0x40, [rsi+0x45] bit 4) and frees by the heap bit it sets (+0x193e274), so
             // send every target there first.
@@ -445,7 +445,7 @@ fn memory_only(o: &Options, hud_at: Option<usize>, pages_at: Option<usize>) -> V
         // frame's targets need more: 2.2 GB at 7680x4320). Its page addresses go in a static array of 0x2c60 qwords
         // (+0x75eaee0) that a bigger count overran (access violation at +0x5524010), so the array's four users point at
         // PAGES_MEM fresh bytes instead.
-        // Sized for a native render (VICTORY_RENDER_SCALE=1: 2.25x the targets of the title's 2/3; 4.65 GB needed at
+        // Sized for a native render (render scale 1: 2.25x the targets of the title's 2/3; 4.65 GB needed at
         // 7680x4320). The block +0x1d488ac..c4 (Series S/X page counts, `shl ecx, 16`, call +0x5eb2780) is rewritten
         // with the shift in 64 bits; the reserve call takes a 64-bit size.
         let px = (rx as u64 * ry as u64 * 9 / 4).max(pool_px(o).unwrap_or(0));
@@ -805,7 +805,7 @@ fn fov(scale: f64, read: Read) -> Option<Vec<Patch>> {
 }
 
 /// The title's own upscaler renders at 2/3 of the output size (+0x28f1e70 `mov dword [rcx+90h], 2/3`); 1.0 renders
-/// natively. Already 1.0 (a fork's VICTORY_RENDER_SCALE=1): nothing to do. Other bytes: not this game, None.
+/// natively. Already 1.0 (a fork's own render scale): nothing to do. Other bytes: not this game, None.
 fn full_render_scale(read: Read) -> Option<Vec<Patch>> {
     const AT: usize = 0x28f1e78;
     let (prefix, one) = (hex("c78190000000"), hex("c781900000000000803f"));
@@ -827,12 +827,9 @@ fn fsr_renderer_patched(read: Read) -> bool {
 }
 
 /// Detect which upscaler (FSR, XeSS placeholder) is present/enabled in the mapped image.
-/// `Game` only targets the game's own built-in upscaling (leaving fork-level DLSS/FSR_4K alone); `Full` targets all VIctory/game upscaling.
+/// `Game` only targets the game's own built-in upscaling (leaving fork-level DLSS/FSR_4K alone); `Full` targets all of it.
 fn detect_upscalers(mode: DisableUpscaling, read: Read) -> Vec<Upscaler> {
     if mode == DisableUpscaling::Off {
-        return Vec::new();
-    }
-    if mode == DisableUpscaling::Game && std::env::var("VICTORY_DLSS").as_deref() == Ok("1") {
         return Vec::new();
     }
     let mut found = Vec::new();
@@ -848,7 +845,7 @@ fn detect_upscalers(mode: DisableUpscaling, read: Read) -> Vec<Upscaler> {
     found
 }
 
-/// If a fork (e.g. VICTORY_FSR_4K or an upscaler preset) forced renderer 7 (FSR4) in the mapped image, cut it off
+/// If a fork (e.g. an FSR 4 switch or an upscaler preset) forced renderer 7 (FSR4) in the mapped image, cut it off
 /// back to renderer 6 (the title's own temporal pass) and restore the stock upscaler sizing branch.
 fn disable_fsr_4k(read: Read, restore_cmov: bool) -> Vec<Patch> {
     let mut p = Vec::new();
@@ -919,7 +916,7 @@ fn offsets(v: &[usize]) -> String {
 // ---- game version ----
 /// Game builds the offsets here are for: (PE TimeDateStamp, SizeOfImage) of the mapped game image, version.
 const BUILDS: [(u32, u32, &str); 1] = [(0x6AF783D4, 0xB06D000, "1.0.2.1")];
-/// The game image is far larger than anything else VIctory maps (victory.exe itself is about 17 MB).
+/// The game image is far larger than anything else the host maps (its own exe is about 17 MB).
 const GAME_MIN_SIZE: u32 = 0x4000000;
 
 /// (TimeDateStamp, SizeOfImage) from a mapped image's PE header.
@@ -958,9 +955,9 @@ fn is_game_image(id: (u32, u32), read: Read) -> bool {
     false
 }
 
-/// The version in the game folder's MicrosoftGame.Config (VICTORY_GAME_DIR, else victory.toml's game_dir).
+/// The version in the game folder's MicrosoftGame.Config (UW_GAME_DIR, set by `start_at`).
 fn config_version() -> Option<String> {
-    let dir = std::env::var_os("VICTORY_GAME_DIR").map(PathBuf::from).or_else(|| Some(game_exe()?.parent()?.to_path_buf()))?;
+    let dir = std::env::var_os("UW_GAME_DIR").map(PathBuf::from)?;
     identity_version(&std::fs::read_to_string(dir.join("MicrosoftGame.Config")).ok()?)
 }
 
@@ -991,38 +988,7 @@ pub fn wanted(o: &Options) -> bool {
     o.res.is_some() || o.fov.is_some() || o.disable_upscaling != DisableUpscaling::Off
 }
 
-/// game_dir from victory.toml (VICTORY_CONFIG, the working directory, or next to this dll).
-fn game_exe() -> Option<PathBuf> {
-    let cands = [std::env::var_os("VICTORY_CONFIG").map(PathBuf::from), Some(PathBuf::from("victory.toml")), Some(dll_dir().join("victory.toml"))];
-    for c in cands.into_iter().flatten() {
-        if let Ok(t) = std::fs::read_to_string(&c) {
-            for l in t.lines() {
-                if let Some((k, v)) = l.split_once('=') && k.trim() == "game_dir" {
-                    let v = v.trim().trim_matches(|c| c == '\'' || c == '"');
-                    return Some(PathBuf::from(v).join("game_scarlett_master.exe"));
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Older versions could patch the game exe on disk (patch_mode = exe, with a .bak-uw copy of the original). The game
-/// is only patched in memory now, so an exe left patched is put back from that copy (which a patched exe would
-/// otherwise make the memory patches refuse).
-pub fn restore_exe() {
-    let Some(exe) = game_exe() else { return };
-    let bak = exe.with_extension("exe.bak-uw");
-    let Ok(orig) = std::fs::read(&bak) else { return };
-    // Nothing to do when the exe is already the original (or the copy doesn't look like an exe).
-    if orig.len() < 0x100000 || !orig.starts_with(b"MZ") || std::fs::read(&exe).is_ok_and(|e| e == orig) { return }
-    match std::fs::rename(&bak, &exe) {
-        Ok(()) => eprintln!("uw: restored the original {} from its .bak-uw", exe.display()),
-        Err(e) => eprintln!("uw: cannot restore {} from its .bak-uw ({e}); restore it by hand", exe.display()),
-    }
-}
-
-// ---- patch the mapped image in memory as soon as VIctory has mapped it ----
+// ---- patch the mapped image in memory as soon as the host has mapped it ----
 #[repr(C)] struct Mbi { base: usize, alloc: usize, ap: u32, _p1: u32, size: usize, state: u32, protect: u32, ty: u32, _p2: u32 }
 unsafe extern "system" {
     fn VirtualQuery(a: *const c_void, i: *mut Mbi, n: usize) -> usize;
@@ -1103,7 +1069,7 @@ pub fn memory_patcher(o: Options) {
     let (mut pages_mem, mut pages_tried): (Option<(usize, usize)>, bool) = (None, false); // (image base, page array)
     let mut seen: Vec<(usize, (u32, u32), bool)> = vec![]; // (base, id, patchable)
     let mut bad: Vec<usize> = vec![]; // differing offsets
-    // 30 min: a fork may prepare thousands of pipelines before it maps the game (VIctory-xmem: 8 min)
+    // 30 min: a fork may prepare thousands of pipelines before it maps the game (lobomfz's: 8 min)
     while start.elapsed() < std::time::Duration::from_secs(1800) {
         if GATE.closed() {
             eprintln!("uw: the host went on without the patches; none made");
@@ -1140,7 +1106,7 @@ pub fn memory_patcher(o: Options) {
                     if pages_mem.is_none() { eprintln!("uw: no memory near the game for the page pool"); }
                 }
                 let pages_at = pages_mem.filter(|h| h.0 == base).map(|h| h.1.wrapping_sub(base));
-                // native: disable_upscaling, or the game's render scale is 1.0 already (a fork's VICTORY_RENDER_SCALE=1)
+                // native: disable_upscaling, or the game's render scale is 1.0 already (a fork's own render scale)
                 let native = o.disable_upscaling != DisableUpscaling::Off || full_render_scale(&read).is_some_and(|p| p.is_empty());
                 let mut extra = memory_only(&o, hud_at, pages_at);
                 extra.extend(lighting(&o, native, tiles::create_device as *const () as u64));

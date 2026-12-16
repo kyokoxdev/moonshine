@@ -82,7 +82,7 @@ The existing `passrec` diagnostic records selected views and bounded constants. 
 
 This is an independent VODKA implementation. These GPL-3.0-or-later projects informed the design.
 
-- [ReVIctory replay by zeex64 / ReTerryDavis](https://github.com/ReTerryDavis/ReVIctory/tree/dd307da3d8d33d38b29e1eb2dabd3cb9c9ac0967/crates/victory-replay) separates recording and playback but depends on its own GPU layer.
+- The replay by zeex64 / ReTerryDavis (dd307da3) separates recording and playback but depends on its own GPU layer.
 - [Butucas replay limitations](https://github.com/lennix1337/butucas-build/blob/29349428c0fa7f8e8f7c11423dffe19785514125/docs/replay.md) and [reversed-order experiments](https://github.com/lennix1337/butucas-build/blob/29349428c0fa7f8e8f7c11423dffe19785514125/docs/tried.md) by lennix1337 and contributors informed the completeness and ordering checks.
 - [Miranda replay](https://github.com/OBERON-gg/miranda/blob/79e932e8203fe5749ac111aa81e30272458adcf0/docs/replay.md) and [rrxlb's variant selection fix](https://github.com/OBERON-gg/miranda/commit/1fc61231b1064111da76a773553a42a2dcdef1b0) illustrate why restoration and exact shader identity matter.
 - [VIda's card timing notes](https://github.com/Zelbrad/VIda/blob/719e670df21cc4a29544fee8b77c6f51dfb9c558/docs/card-time.md) motivate the identical-code control and memory screening.

@@ -103,7 +103,7 @@ pub struct LaunchOptions {
     /// `LARP_EVEN_PACE=1`: even out frames below the frame cap; off leaves it unset.
     pub even_pace: bool,
     /// `LARP_RT_OFF_SKIP`: what ray work is skipped with `LARP_RT=off`;
-    /// `default` leaves it unset (probes and cache).
+    /// `default` leaves it unset (probes, cache and skinning).
     pub rt_off_skip: String,
     /// Zero lets the runtime choose based on the available CPU threads.
     pub subrender_workers: u8,
@@ -867,6 +867,6 @@ pub(crate) fn dyn_lod_valid(value: &str) -> bool {
 pub(crate) const VRS_MODES: &[&str] =
     &["off", "opaque_1x2", "opaque_2x1", "opaque_1x2_blended_1x2", "force_opaque_2x2", "opaque_1x2_blended_2x2"];
 
-/// `LARP_RT_OFF_SKIP` sets the launcher offers (`default`: unset, probes and cache).
+/// `LARP_RT_OFF_SKIP` sets the launcher offers (`default`: unset; the others get `skinning` added).
 pub(crate) const RT_OFF_SKIPS: &[&str] =
     &["default", "probes,cache,distant", "probes,cache,distant,screen", "probes,cache,distant,screen,reflect", "0"];

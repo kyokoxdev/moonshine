@@ -509,20 +509,22 @@ const RT_OFF_DEFAULTS: &[(&str, f64)] = &[
 /// Trees at one level of detail all the way in: no tessellation, which grows
 /// a trunk's and its branches' shape as the camera nears, and the title's
 /// lowest tree quality, its cheapest models; and the vegetation batches' own
-/// distances doubled (`tree_fix`, skuza-oss/vodka#1826), so trees near the
-/// camera are full models, not their fading flat stand-ins. The tree, palm
+/// distances at 1.5x (`tree_fix`, skuza-oss/vodka#1826), so trees near the
+/// camera are full models, not their fading flat stand-ins. `draw_scale` does
+/// not reach these: 2x drew batches of 2,000 m out to 4,000. The tree, palm
 /// and bush models' own switch distances (which a low `draw_scale` cuts with
 /// everything else: at 20% a tree changed model a few metres away, and was
-/// seen to shift as the camera moved) are raised 4x, and the flat stand-ins
-/// start twice as far out and cross-fade over twice the length: trees alone,
-/// not the world's draw distance. Put in where the file says `default`,
+/// seen to shift as the camera moved) are raised 3x, about the title's own at
+/// a draw scale of 30%, and the flat stand-ins start 1.5x as far out and
+/// cross-fade over twice the length, which hides the change: trees alone, not
+/// the world's draw distance. Put in where the file says `default`,
 /// every run; the options in the file (or `LARP_TREE_FIX`) win.
 const TREE_DEFAULTS: &[(&str, f64)] = &[
     ("tree_quality", 0.0),              // low
     ("tree_tessellation_enabled", 0.0), // off
-    ("tree_fix", 2.0),                  // 200%
-    ("tree_model_distance", 4.0),       // 400%
-    ("tree_imposter_distance", 2.0),    // 200%
+    ("tree_fix", 1.5),                  // 150%
+    ("tree_model_distance", 3.0),       // 300%
+    ("tree_imposter_distance", 1.5),    // 150%
     ("tree_imposter_fade", 2.0),        // 200%
 ];
 
