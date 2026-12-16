@@ -1,6 +1,6 @@
 # moonshine
 
-Experimental compatibility layer focused on low-end devices.
+Experimental compatibility layer focused on optimization on low-end devices. Tested & built on a RTX 2050 4GB + i5-12450HX + 20GB RAM setup.
 
 moonshine is a modified fork of [VODKA](https://github.com/skuza-oss/vodka) by skuza, changed in December 2026. The changes target GPUs with little video memory (4 GB class): stand-in lighting when ray tracing is off, and video memory residency that keeps hot buffers on the card.
 
