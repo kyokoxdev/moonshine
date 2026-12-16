@@ -1716,10 +1716,12 @@ mod tests {
         assert!(on_page(&s, PICTURE_PAGE).contains(&i));
         assert!(wrap(def.about, (COLUMNS - 2) as usize).len() <= ABOUT_ROWS);
         assert!(def.label.len() < usize::from(VALUE_AT - LABEL_AT));
+        // Performance on a card under 5 GB.
+        let small = larp_gpu::dlss::auto_scale(Console::SeriesS) == 0.5;
+        let series_s = if small { "default (performance)" } else { "default (quality)" };
         for (profile, label) in [
             (Console::SeriesX, "default (performance)"),
-            // Performance on a card under 5 GB.
-            (Console::SeriesS, if larp_gpu::dlss::auto_scale(Console::SeriesS) == 0.5 { "default (performance)" } else { "default (quality)" }),
+            (Console::SeriesS, series_s),
             (Console::SeriesX, "default (performance)"),
         ] {
             console::set(profile);
@@ -1736,7 +1738,7 @@ mod tests {
         for choice in [None, performance, None] {
             change(&mut s, i, choice);
             assert_eq!(s.opts[i].running, choice);
-            assert_eq!(s.opts[i].text(choice), if choice.is_some() { "performance" } else { "default (quality)" });
+            assert_eq!(s.opts[i].text(choice), if choice.is_some() { "performance" } else { series_s });
             let saved = std::fs::read_to_string(&s.path).unwrap();
             assert!(saved.contains("upscaler = off"));
             assert_eq!(crate::settings::options(&s.path, &file::File::parse(&saved))[i].running, choice);
