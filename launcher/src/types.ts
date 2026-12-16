@@ -50,6 +50,10 @@ export interface LaunchOptions {
   rt: string
   mipBias: number | null
   maxAniso: number | null
+  dynLod: string
+  vrs: string
+  evenPace: boolean
+  rtOffSkip: string
   subrenderWorkers: number
   lazyPipelines: boolean
   prepareMode: 'full' | 'balanced' | 'fast'

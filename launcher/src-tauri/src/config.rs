@@ -95,6 +95,16 @@ pub struct LaunchOptions {
     pub mip_bias: Option<f32>,
     /// `LARP_MAX_ANISO`: the most anisotropic taps of the title's samplers (1-16; none: 16).
     pub max_aniso: Option<u32>,
+    /// `LARP_DYN_LOD`: object detail distance that follows the frame rate,
+    /// as `low,high,min,max` (see [`dyn_lod_valid`]); `off` leaves it unset.
+    pub dyn_lod: String,
+    /// `LARP_VRS`: variable rate shading mode; `off` leaves it unset.
+    pub vrs: String,
+    /// `LARP_EVEN_PACE=1`: even out frames below the frame cap; off leaves it unset.
+    pub even_pace: bool,
+    /// `LARP_RT_OFF_SKIP`: what ray work is skipped with `LARP_RT=off`;
+    /// `default` leaves it unset (probes and cache).
+    pub rt_off_skip: String,
     /// Zero lets the runtime choose based on the available CPU threads.
     pub subrender_workers: u8,
     pub lazy_pipelines: bool,
@@ -143,6 +153,10 @@ impl Default for LaunchOptions {
             rt: "hardware".into(),
             mip_bias: None,
             max_aniso: None,
+            dyn_lod: "off".into(),
+            vrs: "off".into(),
+            even_pace: false,
+            rt_off_skip: DEFAULT.into(),
             subrender_workers: 0,
             lazy_pipelines: false,
             prepare_mode: "full".into(),
@@ -353,6 +367,15 @@ impl Config {
         ensure!(
             options.max_aniso.is_none_or(|taps| (1..=16).contains(&taps)),
             "Max anisotropy must be between 1 and 16"
+        );
+        ensure!(
+            dyn_lod_valid(&options.dyn_lod),
+            "Dynamic detail distance must be off or low,high,min,max (for example 30,38,0.5,1)"
+        );
+        ensure!(VRS_MODES.contains(&options.vrs.as_str()), "Choose a supported variable rate shading mode");
+        ensure!(
+            RT_OFF_SKIPS.contains(&options.rt_off_skip.as_str()),
+            "Choose a supported set of skipped ray tracing work"
         );
         ensure!(
             matches!(options.prepare_mode.as_str(), "full" | "balanced" | "fast"),
@@ -820,3 +843,27 @@ mod tests {
         );
     }
 }
+
+/// `off`, or `low,high,min,max` as `larp-hle` reads `LARP_DYN_LOD`: frame
+/// rates with `low` above 1 and `high` above `low`, scales with `min` above
+/// 0.05 and `max` at least `min`.
+pub(crate) fn dyn_lod_valid(value: &str) -> bool {
+    if value == "off" {
+        return true;
+    }
+    let parts: Vec<f32> = value.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    match parts.as_slice() {
+        [low, high, min, max] => {
+            parts.iter().all(|v| v.is_finite()) && *low > 1.0 && high > low && *min > 0.05 && max >= min
+        }
+        _ => false,
+    }
+}
+
+/// `LARP_VRS` modes the launcher offers (`off`: unset).
+pub(crate) const VRS_MODES: &[&str] =
+    &["off", "opaque_1x2", "opaque_2x1", "opaque_1x2_blended_1x2", "force_opaque_2x2", "opaque_1x2_blended_2x2"];
+
+/// `LARP_RT_OFF_SKIP` sets the launcher offers (`default`: unset, probes and cache).
+pub(crate) const RT_OFF_SKIPS: &[&str] =
+    &["default", "probes,cache,distant", "probes,cache,distant,screen", "probes,cache,distant,screen,reflect", "0"];
