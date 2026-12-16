@@ -131,6 +131,11 @@ impl Figures {
         self.budget != 0 && self.used > self.budget
     }
 
+    /// Use in the last half of the margin below the budget, or past it.
+    pub(crate) fn near_budget(&self) -> bool {
+        self.budget != 0 && self.used > self.target() + (self.budget - self.target()) / 2
+    }
+
     /// Adapted from Testgithub-cpu's VODKA #1377. Keep the nearest band
     /// whole within the margin. Past the budget, allow both near-band
     /// drops as in VGLALALA's vodka-rdna 9cd83d07, even without refusals.
@@ -582,6 +587,17 @@ fn shortage(refused: u64, space: u64, budget: u64, next_budget: Option<u64>) -> 
     if next_budget.is_some_and(|next| next > budget) { space } else { refused }
 }
 
+/// An empty heap block is freed no sooner than this after it emptied, and
+/// at most one in this long (`heaps::OVER_BUDGET_IDLE_MS`).
+const EMPTY_SWEEP_MS: u64 = 1_000;
+
+/// When the last sweep ran (`host::now_ms`).
+static LAST_SWEEP_MS: AtomicU64 = AtomicU64::new(0);
+
+fn sweep_due(now_ms: u64, last_ms: u64) -> bool {
+    now_ms.saturating_sub(last_ms) >= EMPTY_SWEEP_MS
+}
+
 /// Steps the pressure once for the title's frame `frame`; called as the
 /// frame begins (`crate::frame`). A second call for the same frame does
 /// nothing.
@@ -596,6 +612,14 @@ pub(crate) fn pressure_tick(frame: u64) {
         refresh_look(&mut l);
         (l.figures, l.shared_tight)
     };
+    // From VODKA #3277: give back a streamed-texture block that stays empty.
+    if card.is_some_and(|f| f.near_budget()) {
+        let now = crate::host::now_ms();
+        let last = LAST_SWEEP_MS.load(Relaxed);
+        if sweep_due(now, last) && LAST_SWEEP_MS.compare_exchange(last, now, Relaxed, Relaxed).is_ok() {
+            crate::texheap::release_one_aged_empty(EMPTY_SWEEP_MS);
+        }
+    }
     // Only this function accesses PRESSURE, always by try_lock. Serialize
     // the sample and elastic step so two ticks cannot consume the same event.
     let Ok(mut g) = PRESSURE.try_lock() else { return };
@@ -1315,6 +1339,17 @@ mod tests {
         assert_eq!(run(&mut p, full_margin, LOWER_FRAMES * 8), [3, 2]);
         assert!(run(&mut p, Sample { pool_milli: 990, ..CALM }, 10_000).is_empty());
         assert_eq!(p.level, CARD_OVER_MOST);
+    }
+
+    #[test]
+    fn empty_blocks_are_swept_near_the_budget_once_a_second() {
+        let f = Figures { budget: 3300 << 20, system: 3300 << 20, used: 0 };
+        let mid = f.target() + (f.budget - f.target()) / 2;
+        assert!(!Figures { used: mid, ..f }.near_budget());
+        assert!(Figures { used: mid + 1, ..f }.near_budget());
+        assert!(!Figures { budget: 0, system: 0, used: 1 }.near_budget());
+        assert!(!sweep_due(1999, 1000));
+        assert!(sweep_due(2000, 1000));
     }
 
     #[test]
