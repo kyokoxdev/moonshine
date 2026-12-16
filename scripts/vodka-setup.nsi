@@ -63,6 +63,9 @@ Section "Install" SecInstall
   ; Copy only the release payload; never delete user-downloaded runtimes
   ; (dlss, fsr, streamline, D3D12, xess, mfg, mods, bindings.ini) on upgrade.
   File /r "${PAYLOAD}\*.*"
+  ; The launcher is moonshine.exe now. Remove the old name so it cannot be
+  ; started and offer to install upstream VODKA over this build.
+  Delete "$INSTDIR\vodka-launcher.exe"
 
   ; Save install dir for future upgrades
   WriteRegStr HKCU "${APP_KEY}" "InstallDir" "$INSTDIR"
