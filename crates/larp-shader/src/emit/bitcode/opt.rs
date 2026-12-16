@@ -16818,17 +16818,20 @@ mod pr3145_tests {
         let raw_h = m.call(b, create, vec![op_create, bind, zero, non_unif]);
         let h = m.call(b, annotate, vec![op_ann, raw_h, props]);
 
+        // Bounded, so `at + 12` cannot wrap: stores past a wrap stay apart.
+        let bound = m.i32(0xffff);
+        let at = m.bin(b, Bin::And, x, bound);
         let o4 = m.i32(4);
         let o8 = m.i32(8);
         let o12 = m.i32(12);
-        let a4 = m.bin(b, Bin::Add, x, o4);
-        let a8 = m.bin(b, Bin::Add, x, o8);
-        let a12 = m.bin(b, Bin::Add, x, o12);
+        let a4 = m.bin(b, Bin::Add, at, o4);
+        let a8 = m.bin(b, Bin::Add, at, o8);
+        let a12 = m.bin(b, Bin::Add, at, o12);
         let k10 = m.i32(10);
         let k20 = m.i32(20);
         let k30 = m.i32(30);
         let k40 = m.i32(40);
-        m.call(b, store, vec![op_store, h, x, undef, k10, undef, undef, undef, mask1, align4]);
+        m.call(b, store, vec![op_store, h, at, undef, k10, undef, undef, undef, mask1, align4]);
         m.call(b, store, vec![op_store, h, a4, undef, k20, undef, undef, undef, mask1, align4]);
         m.call(b, store, vec![op_store, h, a8, undef, k30, undef, undef, undef, mask1, align4]);
         m.call(b, store, vec![op_store, h, a12, undef, k40, undef, undef, undef, mask1, align4]);
@@ -16852,7 +16855,7 @@ mod pr3145_tests {
             })
             .collect();
         assert_eq!(raw_stores.len(), 3);
-        assert_eq!(raw_stores[0], (x, 15, k10, k20, k30, k40));
+        assert_eq!(raw_stores[0], (at, 15, k10, k20, k30, k40));
         assert_eq!(raw_stores[1].0, c0);
         assert_eq!(raw_stores[1].1, 1);
         assert_eq!(raw_stores[2].0, c4);
