@@ -2,6 +2,7 @@
 
 ## Unreleased - 4 GB VRAM ports from VIctory LITE Steel
 
+- With `LARP_CARD_TIMES=1` set, the card clock's breakdown (time the card waited on the submitting thread, the thread's waits for the card, both queues runnable, each queue waiting on the other) is logged at info, so a release build shows whether a card reported near 100% busy is really drawing ([#2966](https://github.com/skuza-oss/vodka/pull/2966), liandraraiane). Without it nothing changes.
 - NVIDIA: plates, clothing and other materials no longer flicker between two looks, and car reflections no longer trail or repeat. Constant buffers bound directly are read at a row the driver can't know ahead (`LARP_PROMOTED_ROW_ZERO=0` turns that off), and the ping-pong exchange is off unless `LARP_PINGPONG_EXCHANGE=1`. Translated shaders are rebuilt once. From VODKA [#3213](https://github.com/skuza-oss/vodka/pull/3213) by shiroaki193.
 - The launcher's Advanced settings has a Dynamic Detail Distance choice for `LARP_DYN_LOD`: Off (the default), or hold 30, 40 or 45 real frames a second. A value set by hand in the environment still applies while the launcher's choice is Off.
 - The launcher's Advanced settings also has Variable Rate Shading (`LARP_VRS`), Even Frame Pacing (`LARP_EVEN_PACE`) and Ray Tracing Off: Skipped Work (`LARP_RT_OFF_SKIP`), each off or at the engine's default unless chosen, and each leaving a hand-set value alone while it is.
