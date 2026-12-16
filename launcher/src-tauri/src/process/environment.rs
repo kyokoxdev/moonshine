@@ -467,6 +467,18 @@ pub(super) fn build(
     if launch.dyn_lod != "off" && crate::config::dyn_lod_valid(&launch.dyn_lod) {
         child.env("LARP_DYN_LOD", &launch.dyn_lod);
     }
+    // Likewise: each is set only when chosen, so a hand-set value still applies.
+    if launch.vrs != "off" && crate::config::VRS_MODES.contains(&launch.vrs.as_str()) {
+        child.env("LARP_VRS", &launch.vrs);
+    }
+    if launch.even_pace {
+        child.env("LARP_EVEN_PACE", "1");
+    }
+    if launch.rt_off_skip != crate::settings::DEFAULT
+        && crate::config::RT_OFF_SKIPS.contains(&launch.rt_off_skip.as_str())
+    {
+        child.env("LARP_RT_OFF_SKIP", &launch.rt_off_skip);
+    }
     if let Some(mb) = launch.kept_mips_mb {
         child.env("LARP_KEPT_MIPS_MB", mb.to_string());
     }
