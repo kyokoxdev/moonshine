@@ -1560,5 +1560,7 @@ export default {
   "Default (3 under 7 GB)": "既定 (7 GB 未満は 3)",
   "2: nearest whole": "2: 近くはそのまま",
   "3: nearest a level lower": "3: 近くも 1 段階下げる",
-  "4: most": "4: 最大"
+  "4: most": "4: 最大",
+  "NVIDIA material flicker fix": "NVIDIA マテリアルのちらつき修正",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU で服やプレートなどのマテリアルが 2 つの見た目の間でちらつくのを防ぎます (LARP_PROMOTED_ROW_ZERO)。オフにすると以前どおりシェーダー定数を読み込みます。変更すると変換済みシェーダーを再構築します。"
 } satisfies Record<string, string>

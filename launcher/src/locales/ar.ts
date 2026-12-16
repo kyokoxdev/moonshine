@@ -1402,5 +1402,7 @@ export default {
   "Default (3 under 7 GB)": "الافتراضي (3 تحت 7 غيغابايت)",
   "2: nearest whole": "2: الأقرب كاملة",
   "3: nearest a level lower": "3: الأقرب أقل بمستوى",
-  "4: most": "4: الأقصى"
+  "4: most": "4: الأقصى",
+  "NVIDIA material flicker fix": "إصلاح وميض المواد على NVIDIA",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "يمنع وميض الملابس واللوحات والمواد الأخرى بين مظهرين على معالجات NVIDIA الرسومية (LARP_PROMOTED_ROW_ZERO). أوقفه لقراءة ثوابت التظليل كما كان سابقًا. تغييره يعيد بناء المظللات المترجمة."
 } satisfies Record<string, string>

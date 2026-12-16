@@ -1402,5 +1402,7 @@ export default {
   "Default (3 under 7 GB)": "Domyślnie (3 poniżej 7 GB)",
   "2: nearest whole": "2: najbliższe w całości",
   "3: nearest a level lower": "3: najbliższe o poziom niżej",
-  "4: most": "4: najwięcej"
+  "4: most": "4: najwięcej",
+  "NVIDIA material flicker fix": "Poprawka migotania materiałów NVIDIA",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "Zapobiega migotaniu ubrań, tablic i innych materiałów między dwoma wyglądami na kartach NVIDIA (LARP_PROMOTED_ROW_ZERO). Wyłącz, aby czytać stałe shaderów jak wcześniej. Zmiana przebudowuje przetłumaczone shadery."
 } satisfies Record<string, string>
