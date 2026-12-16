@@ -1560,5 +1560,10 @@ export default {
   "Default (3 under 7 GB)": "既定 (7 GB 未満は 3)",
   "2: nearest whole": "2: 近くはそのまま",
   "3: nearest a level lower": "3: 近くも 1 段階下げる",
-  "4: most": "4: 最大"
+  "4: most": "4: 最大",
+  "Max Anisotropic Filtering": "最大異方性フィルタリング",
+  "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "タイトルのテクスチャの異方性フィルタリングに上限を設けます (LARP_MAX_ANISO)。4 にすると見た目をほとんど変えずに 4 GB GPU のメモリ帯域を節約できます。空欄ではタイトル既定の 16x のままです。",
+  "Ray Tracing": "レイトレーシング",
+  "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "オフにするとレイトレーシング構造を構築せず (LARP_RT=off)、失われる間接光と反射を軽量な代替ライティング (LARP_AMBIENT*) で補います。実験的: レイトレーシングをオンにするとメモリや処理時間が足りなくなる 4 GB GPU 向けです。",
+  "Bonus Pack": "ボーナスパック"
 } satisfies Record<string, string>
