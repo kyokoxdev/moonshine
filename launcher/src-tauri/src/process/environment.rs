@@ -460,6 +460,11 @@ pub(super) fn build(
     if launch.ds_lightbar != "dynamic" && !launch.ds_lightbar.is_empty() {
         child.env("LARP_DS_LIGHTBAR", &launch.ds_lightbar);
     }
+    if launch.card_over_most != DEFAULT
+        && crate::config::CARD_OVER_MOSTS.contains(&launch.card_over_most.as_str())
+    {
+        child.env("LARP_CARD_OVER_MOST", &launch.card_over_most);
+    }
     if let Some(taps) = launch.max_aniso {
         child.env("LARP_MAX_ANISO", taps.to_string());
     }
