@@ -243,6 +243,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'nvidiaFlickerFix',
+    label: 'NVIDIA material flicker fix',
+    description: 'Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.',
+    control: 'toggle',
+  },
+  {
     key: 'lazyPipelines',
     label: 'Lazy Pipeline Compilation',
     description: 'Loads faster but new areas may stutter the first time.',
@@ -543,6 +549,7 @@ export const advancedEngineFields: string[] = [
   'prepareMode',
   'lazyPipelines',
   'gpuCrashDiagnostics',
+  'nvidiaFlickerFix',
   'subrenderWorkers',
   'mipBias',
   'maxAniso',
