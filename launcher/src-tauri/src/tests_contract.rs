@@ -82,6 +82,7 @@ fn empty_config_has_the_windows_wire_defaults() {
             "streamBudget": null, "cardBudget": null, "keptMipsMb": null,
             "ultimateEdition": false, "bonusPack": false,
             "dlssPreset": "default", "dlssInt8": "off", "rt": "hardware", "mipBias": null,
+            "maxAniso": null, "dynLod": "off",
             "subrenderWorkers": 0, "lazyPipelines": false, "prepareMode": "full",
             "perfOverlay": false, "hidePipelineBanner": false, "autoMinimize": true,
             "gameLanguage": "auto", "ultrawide": false, "disableNativeMods": false,

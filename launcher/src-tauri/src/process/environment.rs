@@ -463,6 +463,10 @@ pub(super) fn build(
     if let Some(taps) = launch.max_aniso {
         child.env("LARP_MAX_ANISO", taps.to_string());
     }
+    // Left alone when off, so a LARP_DYN_LOD set by hand still applies.
+    if launch.dyn_lod != "off" && crate::config::dyn_lod_valid(&launch.dyn_lod) {
+        child.env("LARP_DYN_LOD", &launch.dyn_lod);
+    }
     if let Some(mb) = launch.kept_mips_mb {
         child.env("LARP_KEPT_MIPS_MB", mb.to_string());
     }

@@ -92,6 +92,9 @@ pub struct LaunchOptions {
     pub mip_bias: Option<f32>,
     /// `LARP_MAX_ANISO`: the most anisotropic taps of the title's samplers (1-16; none: 16).
     pub max_aniso: Option<u32>,
+    /// `LARP_DYN_LOD`: object detail distance that follows the frame rate,
+    /// as `low,high,min,max` (see [`dyn_lod_valid`]); `off` leaves it unset.
+    pub dyn_lod: String,
     /// Zero lets the runtime choose based on the available CPU threads.
     pub subrender_workers: u8,
     pub lazy_pipelines: bool,
@@ -136,6 +139,7 @@ impl Default for LaunchOptions {
             rt: "hardware".into(),
             mip_bias: None,
             max_aniso: None,
+            dyn_lod: "off".into(),
             subrender_workers: 0,
             lazy_pipelines: false,
             prepare_mode: "full".into(),
@@ -346,6 +350,10 @@ impl Config {
         ensure!(
             options.max_aniso.is_none_or(|taps| (1..=16).contains(&taps)),
             "Max anisotropy must be between 1 and 16"
+        );
+        ensure!(
+            dyn_lod_valid(&options.dyn_lod),
+            "Dynamic detail distance must be off or low,high,min,max (for example 30,38,0.5,1)"
         );
         ensure!(
             matches!(options.prepare_mode.as_str(), "full" | "balanced" | "fast"),
@@ -806,5 +814,21 @@ mod tests {
             None,
             "an unset directory never resolves against the working directory"
         );
+    }
+}
+
+/// `off`, or `low,high,min,max` as `larp-hle` reads `LARP_DYN_LOD`: frame
+/// rates with `low` above 1 and `high` above `low`, scales with `min` above
+/// 0.05 and `max` at least `min`.
+pub(crate) fn dyn_lod_valid(value: &str) -> bool {
+    if value == "off" {
+        return true;
+    }
+    let parts: Vec<f32> = value.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    match parts.as_slice() {
+        [low, high, min, max] => {
+            parts.iter().all(|v| v.is_finite()) && *low > 1.0 && high > low && *min > 0.05 && max >= min
+        }
+        _ => false,
     }
 }

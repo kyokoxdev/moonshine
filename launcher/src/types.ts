@@ -49,6 +49,7 @@ export interface LaunchOptions {
   rt: string
   mipBias: number | null
   maxAniso: number | null
+  dynLod: string
   subrenderWorkers: number
   lazyPipelines: boolean
   prepareMode: 'full' | 'balanced' | 'fast'

@@ -292,6 +292,13 @@ export const launchFields: LaunchFieldMeta[] = [
     choices: [['', 'Default (16x)'], ['8', '8x'], ['4', '4x'], ['2', '2x']],
   },
   {
+    key: 'dynLod',
+    label: 'Dynamic Detail Distance',
+    description: 'Shrinks object detail distance when real frames drop under the first number and grows it back slowly above the second (LARP_DYN_LOD). With frame generation, pick the base rate you want to hold. Off by default.',
+    control: 'select',
+    choices: [['off', 'Off (default)'], ['30,38,0.5,1', 'Hold 30 FPS'], ['40,48,0.5,1', 'Hold 40 FPS'], ['45,55,0.5,1', 'Hold 45 FPS']],
+  },
+  {
     key: 'rt',
     label: 'Ray Tracing',
     description: 'Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.',
@@ -546,6 +553,7 @@ export const advancedEngineFields: string[] = [
   'subrenderWorkers',
   'mipBias',
   'maxAniso',
+  'dynLod',
   'rt',
   'streamBudget',
   'cardBudget',
