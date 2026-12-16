@@ -361,7 +361,9 @@ pub(crate) struct Pending {
     queue_state: AtomicU8,
     /// Startup preload tier ([`TIER_NONE`]..=[`TIER_PREDICTED`]).
     preload_tier: AtomicU8,
-    made: OnceLock<Option<HostPipeline>>,
+    // Replay can skip most pipelines using the warm manifest. Reserve space
+    // for a host pipeline only when we publish one for draws or dispatches.
+    made: OnceLock<Option<Box<HostPipeline>>>,
     /// What identifies it across runs (shader containers and state).
     key: String,
     /// The frame a draw or dispatch first asked for it in ([`first_ask`]).
@@ -616,7 +618,7 @@ impl Pending {
                 &KEPT_FOR_DRAWS
             };
             kept.fetch_add(u64::from(made.is_some()), Ordering::Relaxed);
-            let _ = self.made.set(made);
+            let _ = self.made.set(made.map(Box::new));
             // Full fence before reading `DONE_WAITERS` in `notify_done` so a waiter
             // that increments `DONE_WAITERS` before re-checking `self.made.get()`
             // can never miss a wakeup.
@@ -936,7 +938,7 @@ pub(crate) fn waiting() -> u64 {
 /// Non-blocking peek: returns the host pipeline only if already compiled,
 /// without queuing, waiting, or advancing drop/quad tracking.
 pub(crate) fn peek(p: &Arc<Pending>) -> Option<&HostPipeline> {
-    p.made.get().and_then(Option::as_ref)
+    p.made.get().and_then(Option::as_deref)
 }
 
 /// The host pipeline if it is made (or is made within the frame's budget);
@@ -955,7 +957,7 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
                 }
             }
         }
-        return made.as_ref();
+        return made.as_deref();
     }
     let frame = crate::frame::current();
     if p.asked.load(Ordering::Relaxed) == u64::MAX
@@ -1005,7 +1007,7 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
             );
         }
     }
-    result?.as_ref()
+    result?.as_deref()
 }
 
 /// `LARP_WAIT_PIPELINES=1` forces synchronous waits even on depth-tested world
@@ -1277,9 +1279,18 @@ fn tell_episode() {
 
 /// Starts, once, the thread that feeds the title's watchdog twice a second
 /// while pipelines are queued or being made ([`WAITING`]) or a title thread
-/// waits for one, or all the time ([`feeds_always`]) (its heartbeat changes,
+/// waits for one, while no frame has begun for a few seconds, or all the
+/// time ([`feeds_always`]) (its heartbeat changes,
 /// as when the title advances: the watchdog ends the title after 30 seconds
 /// without a change), and ends the wait episodes ([`end_episode`]).
+///
+/// The no-frame stretch: mid-city a run stalled with the queue empty and
+/// no thread waiting (submitter between submissions, the title's main
+/// thread waiting on a title-side event; every layer thread idle) — the
+/// feeder slept, the watchdog fired at 30 s and ended the run at
+/// `+0x2215c35`. Feeding while the frame counter is frozen covers that
+/// class too: the stall survives in the log either way, and a title that
+/// recovers (streaming catch-up) is not ended for it.
 ///
 /// While the queue is not empty, and not only while a title thread waits
 /// in here: at its start the title maps its memory pool for some hundred
@@ -1293,13 +1304,24 @@ fn feeder() {
     STARTED.call_once(|| {
         let spawned = std::thread::Builder::new().name("larp-watchdog-feed".into()).spawn(|| {
             let mut fed = false;
+            let mut last_frame = u64::MAX;
+            let mut same_frames = 0u32;
             loop {
                 std::thread::sleep(Duration::from_millis(500));
+                let frame_now = crate::frame::current();
+                if frame_now == last_frame {
+                    same_frames = same_frames.saturating_add(1);
+                } else {
+                    last_frame = frame_now;
+                    same_frames = 0;
+                }
+                let stalled = same_frames >= 4;
                 let at = HEARTBEAT.load(Ordering::Relaxed);
                 if at != 0
                     && (WAITING.load(Ordering::Relaxed) != 0
                         || IN_WAIT.load(Ordering::Relaxed) != 0
                         || AT_PHASES.load(Ordering::Relaxed)
+                        || stalled
                         || feeds_always())
                 {
                     // SAFETY: the heartbeat of this build of the title
@@ -3871,6 +3893,22 @@ mod tests {
             });
         }
         assert_eq!(attempts, [30, 31]);
+    }
+
+    #[test]
+    fn pending_pipeline_keeps_a_compact_result_even_on_failure() {
+        let p = Arc::new(Pending::new(Vec::new(), None));
+        let pointer_slot = size_of::<OnceLock<Option<&HostPipeline>>>();
+        assert_eq!(std::mem::size_of_val(&p.made), pointer_slot);
+        assert!(p.made.get().is_none());
+        assert!(peek(&p).is_none());
+        p.queue_state.store(MAKING, Ordering::Relaxed);
+        p.asked.store(7, Ordering::Relaxed);
+        assert!(p.made.set(None).is_ok());
+        assert!(ready(&p).is_none());
+        assert!(peek(&p).is_none());
+        assert!(matches!(p.made.get(), Some(None)));
+        assert_eq!(p.pending_state(), None);
     }
 
     #[test]
