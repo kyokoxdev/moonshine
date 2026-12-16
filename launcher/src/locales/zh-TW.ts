@@ -1598,6 +1598,8 @@ export default {
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "限制遊戲材質的非等向性過濾 (LARP_MAX_ANISO)。4 可在 4 GB 顯示卡上節省記憶體頻寬，畫面差異很小；留空則保留遊戲的 16x。",
   "Ray Tracing": "光線追蹤",
   "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "關閉時不建立光線追蹤結構 (LARP_RT=off)，並以低成本的替代光照補上缺少的反彈光與反射 (LARP_AMBIENT*)。實驗性：適用於開啟光線追蹤時記憶體或時間不足的 4 GB 顯示卡。",
+  "NVIDIA material flicker fix": "NVIDIA 材質閃爍修正",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "防止 NVIDIA 顯示卡上的衣物、車牌等材質在兩種外觀之間閃爍 (LARP_PROMOTED_ROW_ZERO)。關閉後依以前的方式讀取著色器常數。變更此項會重建已轉換的著色器。",
   "Default (16x)": "預設 (16x)",
   "8x": "8x",
   "4x": "4x",

@@ -1361,6 +1361,8 @@ export default {
   "Caps anisotropic filtering of the title's textures (LARP_MAX_ANISO). 4 saves memory bandwidth on 4 GB GPUs with little visible change; blank keeps the title's 16x.": "Oyunun dokularının anizotropik filtrelemesini sınırlar (LARP_MAX_ANISO). 4, 4 GB GPU'larda az görünür farkla bellek bant genişliğinden tasarruf eder; boş bırakmak oyunun 16x değerini korur.",
   "Ray Tracing": "Işın izleme",
   "Off skips building ray-tracing structures (LARP_RT=off) and fills the missing bounced light and reflections with a cheap stand-in (LARP_AMBIENT*). Experimental: for 4 GB GPUs that run out of memory or time with ray tracing on.": "Kapalı, ışın izleme yapıları oluşturmaz (LARP_RT=off) ve eksik yansıyan ışığı ve yansımaları hafif bir yedekle doldurur (LARP_AMBIENT*). Deneysel: ışın izleme açıkken belleği veya süresi yetmeyen 4 GB GPU'lar için.",
+  "NVIDIA material flicker fix": "NVIDIA malzeme titremesi düzeltmesi",
+  "Stops clothing, plates and other materials flickering between two looks on NVIDIA GPUs (LARP_PROMOTED_ROW_ZERO). Turn off to read shader constants as before. Changing it rebuilds translated shaders.": "NVIDIA GPU'larda kıyafet, plaka ve diğer malzemelerin iki görünüm arasında titremesini önler (LARP_PROMOTED_ROW_ZERO). Gölgelendirici sabitlerini eskisi gibi okumak için kapatın. Değiştirmek çevrilmiş gölgelendiricileri yeniden oluşturur.",
   "Default (16x)": "Varsayılan (16x)",
   "8x": "8x",
   "4x": "4x",
