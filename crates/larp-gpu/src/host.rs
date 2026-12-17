@@ -3100,6 +3100,8 @@ struct Named {
 
 impl Named {
     fn of(copy: &std::sync::Arc<crate::resource::HostTexture>) -> Named {
+        copy.named_now();
+        crate::hostmem::used(&copy.texture);
         Named { _copy: copy.clone(), last: 0, seen: 0, write: false }
     }
 }
@@ -14494,6 +14496,8 @@ impl HostList {
             let mut deferred = self.deferred();
             let first = match deferred.copies_held.entry(copy) {
                 std::collections::hash_map::Entry::Vacant(v) => {
+                    shadow.named.store(crate::frame::current(), Ordering::Relaxed);
+                    crate::hostmem::used(&shadow.buffer);
                     v.insert(shadow.clone());
                     true
                 }
@@ -16201,6 +16205,8 @@ impl Meter {
         crate::nullviews::line(frames);
         crate::overlay::perf::second(card_clock_line(frames, ms), copy_mb);
         crate::hostmem::second();
+        crate::resource::rank_drawn();
+        crate::shadow::rank_cold();
         crate::heaps::second();
         crate::placedrt::second();
         crate::heapfeed::line(frames);
@@ -17511,6 +17517,7 @@ impl Host {
         &self,
         size: u64,
         placement: Option<(&ID3D12Heap, u64)>,
+        flags: D3D12_RESOURCE_FLAGS,
     ) -> Option<ID3D12Resource> {
         let device = self.device.cast::<ID3D12Device10>().ok()?;
         let desc = D3D12_RESOURCE_DESC1 {
@@ -17521,7 +17528,7 @@ impl Host {
             MipLevels: 1,
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
-            Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS | flags,
             ..Default::default()
         };
         let mut buffer: Option<ID3D12Resource> = None;
@@ -17554,7 +17561,7 @@ impl Host {
         match made {
             Ok(()) => buffer,
             Err(error) => {
-                tracing::warn!(%error, size, placed = placement.is_some(), "host buffers: no GPU-owned title buffer");
+                tracing::warn!(%error, size, at = placement.map(|p| p.1), flags = flags.0, "host buffers: no GPU-owned title buffer");
                 None
             }
         }
@@ -17619,7 +17626,7 @@ impl Host {
             }
         };
         crate::hostmem::heap(pool, &heap);
-        let buffer = self.uav_buffer_from(&heap, lead, size)?;
+        let buffer = self.uav_buffer_from(&heap, lead, size, D3D12_RESOURCE_FLAG_NONE)?;
         note_buffer("unordered access, over a heap of its own", &buffer, size);
         Some((buffer, heap))
     }
@@ -17660,7 +17667,7 @@ impl Host {
             tracing::warn!(size = heap_size, "host buffers: no heap in card memory the CPU maps for an unordered-access buffer");
             return None;
         };
-        let buffer = self.uav_buffer_from(&heap, lead, size)?;
+        let buffer = self.uav_buffer_from(&heap, lead, size, D3D12_RESOURCE_FLAG_NONE)?;
         let read = D3D12_RANGE::default();
         let mut data: *mut std::ffi::c_void = std::ptr::null_mut();
         // SAFETY: a live buffer in a CPU-visible heap; nothing read back:
@@ -17678,7 +17685,14 @@ impl Host {
     /// `from` (a multiple of 64 KiB) of `heap`, a heap of
     /// [`Host::uav_buffer_in_heap`]'s: it takes no memory of its own and
     /// shows the heap's bytes from `from` on.
-    pub(crate) fn uav_buffer_from(&self, heap: &ID3D12Heap, from: u64, size: u64) -> Option<ID3D12Resource> {
+    /// `flags`: what its description has besides unordered access.
+    pub(crate) fn uav_buffer_from(
+        &self,
+        heap: &ID3D12Heap,
+        from: u64,
+        size: u64,
+        flags: D3D12_RESOURCE_FLAGS,
+    ) -> Option<ID3D12Resource> {
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
             Width: size.max(1),
@@ -17690,7 +17704,7 @@ impl Host {
                 Quality: 0,
             },
             Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
-            Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS | flags,
             ..Default::default()
         };
         let mut buffer: Option<ID3D12Resource> = None;

@@ -734,6 +734,19 @@ fn put_back(kind: Kind, heap: usize, at: u64, len: u64) {
     }
 }
 
+/// The card's heaps by kind, for `crate::hostmem`'s log.
+pub(crate) fn on_card() -> String {
+    CARD_KINDS
+        .map(|kind| {
+            let pool = pool(kind);
+            let heaps = || pool.heaps.iter().flatten();
+            let (size, free) = heaps().fold((0, 0), |(s, f), h| (s + h.size, f + h.free_bytes));
+            let free_in: Vec<u64> = heaps().map(|h| h.free_bytes >> 20).collect();
+            format!("{kind:?} {} heaps of {} MB, {} free: {free_in:?}", free_in.len(), size >> 20, free >> 20)
+        })
+        .join("; ")
+}
+
 fn release(kind: Kind, released: Option<Heap>) {
     if let Some(h) = released {
         crate::hostmem::heap_of_pieces_gone(kind.place(), h.size);

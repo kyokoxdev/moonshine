@@ -134,6 +134,33 @@ const OWN: u64 = LARGE / 2;
 /// then waits for: `Host::copies_behind_tiles`), small against what a
 /// buffer holds.
 const CHUNK: u64 = 4 << 20;
+/// [`CHUNK`] on a card short of memory (`crate::cardmem::tight_budget`): in
+/// Vice City as a Series S, 598 MB of pieces lay on 736 MB of 4 MiB chunks and
+/// on 637 MB of these. Neighbours are mapped together (`crate::sparse`), so
+/// the mappings are more ranges, not more operations each.
+const CHUNK_TIGHT: u64 = 256 << 10;
+
+/// The chunk size for this run: by the card's memory, or
+/// `LARP_GEOMETRY_CHUNK_KB` (a power of two from 64 to 4096).
+fn chunk() -> u64 {
+    static SIZE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *SIZE.get_or_init(|| {
+        let asked = std::env::var("LARP_GEOMETRY_CHUNK_KB").ok().and_then(|v| chunk_asked(&v));
+        asked.unwrap_or(if crate::cardmem::tight_budget() { CHUNK_TIGHT } else { CHUNK })
+    })
+}
+
+fn chunk_asked(setting: &str) -> Option<u64> {
+    let kb: u64 = setting.trim().parse().ok()?;
+    (kb.is_power_of_two() && (64..=CHUNK >> 10).contains(&kb)).then_some(kb << 10)
+}
+
+#[test]
+fn a_chunk_size_asked_for_is_whole_tiles_and_fits_a_heap() {
+    assert_eq!(chunk_asked("1024"), Some(1 << 20));
+    assert_eq!(chunk_asked("64"), Some(64 << 10));
+    assert!(["32", "100", "8192", "x", ""].iter().all(|s| chunk_asked(s).is_none()));
+}
 /// Upload memory is cut from buffers of this size; a request over
 /// [`OWN_UPLOAD`] gets a buffer of its own.
 const UPLOAD: u64 = 32 << 20;
@@ -465,7 +492,7 @@ impl State {
         let sparse = if large {
             let sparse = crate::sparse::Sparse::new(
                 size,
-                CHUNK,
+                chunk(),
                 windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_STATE_COMMON,
                 crate::sparse::Class::Geometry,
             );
@@ -1439,9 +1466,13 @@ fn add(i: usize, n: u64) {
     let _ = (i, n, &FRAME);
 }
 
+/// [`copies_waited`] since the start, for the memory line.
+pub(crate) static TILE_WAITS: AtomicU64 = AtomicU64::new(0);
+
 /// The copy queue was told to wait for tile mappings of the pieces'
 /// buffers before a submission's copies (`Host::copies_behind_tiles`).
 pub(crate) fn copies_waited() {
+    TILE_WAITS.fetch_add(1, Relaxed);
     add(COPY_WAITS, 1);
 }
 
@@ -1600,6 +1631,44 @@ fn made_bind(bind: u16, kind: Kind, vtable: usize) {
             );
         }
     }
+}
+
+/// `LARP_MEM_LOG=1` (`crate::hostmem`): what the pieces on the card hold, and
+/// would hold with memory in steps of each size (the steps any piece lies on;
+/// the pieces are in address order); of it the bytes a second piece has over
+/// the same system memory.
+pub(crate) fn held() -> String {
+    const STEPS: [u64; 4] = [64 << 10, 256 << 10, 1 << 20, 4 << 20];
+    let (mut held, mut next) = ([0u64; 4], [0u64; 4]);
+    let (mut bytes, mut again, mut written) = (0, 0, 0);
+    let mut seen = std::collections::HashSet::new();
+    let state = state();
+    let Some(s) = state.as_ref() else { return String::new() };
+    for (&address, p) in &s.pieces {
+        bytes += p.len;
+        if p.written {
+            written += p.len;
+        } else if !seen.insert((p.system, p.len)) {
+            again += p.len;
+        }
+        for (i, step) in STEPS.iter().enumerate() {
+            let first = (address / step).max(next[i]);
+            let end = (address + p.len).div_ceil(*step);
+            if end > first {
+                held[i] += (end - first) * step;
+                next[i] = end;
+            }
+        }
+    }
+    format!(
+        "{} pieces of {} MB, {} MB of them second ones over the same bytes, {} MB written by programs; on {:?} MB in \
+         steps of 64 KiB, 256 KiB, 1 MiB, 4 MiB",
+        s.pieces.len(),
+        bytes >> 20,
+        again >> 20,
+        written >> 20,
+        held.map(|h| h >> 20)
+    )
 }
 
 /// The frame lines (diagnostics), with the range open.

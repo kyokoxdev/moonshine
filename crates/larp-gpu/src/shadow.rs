@@ -47,7 +47,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
-use windows::Win32::Graphics::Direct3D12::{D3D12_CPU_PAGE_PROPERTY_WRITE_BACK, D3D12_HEAP_DESC, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_CUSTOM, D3D12_MEMORY_POOL_L0, D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, ID3D12Heap, ID3D12Resource};
+use windows::Win32::Graphics::Direct3D12::{D3D12_CPU_PAGE_PROPERTY_WRITE_BACK, D3D12_HEAP_DESC, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_CUSTOM, D3D12_MEMORY_POOL_L0, D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COMMON, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, ID3D12Heap, ID3D12Resource};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
 
 use crate::host::{HostList, host};
@@ -170,6 +170,15 @@ pub(crate) struct Shadow {
     /// `buffer` is where a former copy was and holds its bytes, not zeros
     /// (`crate::ownedslab`): cleared ahead of its first submission before publication.
     stale: bool,
+    /// `buffer` is a committed one, with a residency priority of its own
+    /// ([`rank_cold`]), and that was let down.
+    alone: bool,
+    let_down: AtomicBool,
+    /// `buffer` is placed tightly (`crate::ownedslab::card_size`): its width
+    /// is less than the copy's length on 64 KiB ([`Shadow::width`]).
+    tight: bool,
+    /// The frame a list last held the copy in (`HostList::hold_copy`).
+    pub(crate) named: AtomicU64,
     pub(crate) place: crate::cardmem::placeline::Mark,
 }
 
@@ -1992,6 +2001,80 @@ pub(crate) fn uploaded_copies() -> [u64; 2] {
     std::array::from_fn(|i| UPLOADED_LIVE[i].load(Ordering::Relaxed))
 }
 
+/// Frames no list holds a copy before [`rank_cold`] lets it down.
+const COLD_FRAMES: u64 = 300;
+
+/// Once a second: while the card is past its target, a committed copy no list
+/// held for [`COLD_FRAMES`] frames goes from the hot buffers' residency
+/// priority to the system's default, that of the streamed textures, and back
+/// once a list held it again. The system then moves buffers nothing reads to
+/// the PC's memory before textures the frame samples. Only the order of
+/// eviction: a copy let down by mistake is read as before, over the bus at
+/// worst.
+pub(crate) fn rank_cold() {
+    let over = crate::cardmem::figures().is_some_and(|f| f.used > f.target());
+    let now = crate::frame::current();
+    let (mut down, mut up) = (Vec::new(), Vec::new());
+    let (mut alone, mut cold, mut padding) = (0u64, 0u64, 0u64);
+    for entry in buffers().values() {
+        let Some(s) = entry.shadow.as_ref() else { continue };
+        let bytes = s.width();
+        padding += if s.owned && !s.fed && !s.pieces { bytes - s.len } else { 0 };
+        if !s.alone {
+            continue;
+        }
+        alone += bytes;
+        let idle = now.saturating_sub(s.named.load(Ordering::Relaxed)) > COLD_FRAMES;
+        cold += if idle { bytes } else { 0 };
+        let was = s.let_down.load(Ordering::Relaxed);
+        if let Some(to) = cold_step(idle, over, was) {
+            s.let_down.store(to, Ordering::Relaxed);
+            if to { &mut down } else { &mut up }.push(s.buffer.clone());
+        }
+    }
+    crate::hostmem::rank_buffers(&down, false);
+    crate::hostmem::rank_buffers(&up, true);
+    COLD[0].store(alone, Ordering::Relaxed);
+    COLD[1].store(cold, Ordering::Relaxed);
+    COLD[2].store(padding, Ordering::Relaxed);
+}
+
+/// Whether to let a copy down (`Some(true)`), raise it (`Some(false)`) or
+/// leave it.
+fn cold_step(idle: bool, over: bool, let_down: bool) -> Option<bool> {
+    match (idle, let_down) {
+        (true, false) if over => Some(true),
+        (false, true) => Some(false),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_copy_is_let_down_only_when_idle_on_a_full_card_and_raised_once_used() {
+    assert_eq!(cold_step(true, true, false), Some(true));
+    assert_eq!(cold_step(true, false, false), None);
+    assert_eq!(cold_step(true, true, true), None);
+    assert_eq!(cold_step(false, true, true), Some(false));
+    assert_eq!(cold_step(false, false, true), Some(false));
+    assert_eq!(cold_step(false, true, false), None);
+}
+
+/// At the last [`rank_cold`]: the committed copies' bytes, the cold ones' of
+/// them, and what rounding up adds to all copies on the card.
+static COLD: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+
+/// For the memory line: the bytes of the copies on the card by kind.
+pub(crate) fn on_card() -> String {
+    let mb = |b: &AtomicU64| b.load(Ordering::Relaxed) >> 20;
+    format!(
+        "{} MB of memory the GPU owns in {} ({} MB taken buffers'), {} MB of buffer objects in {}, {} MB of mirrored \
+         buffers, {} MB of mapped windows; {} MB in buffers of their own, {} MB of it cold; {} MB of padding",
+        mb(&OWNED_LIVE[1]), OWNED_LIVE[0].load(Ordering::Relaxed), mb(&TAKEN_LIVE[1]),
+        mb(&UPLOADED_LIVE[1]), UPLOADED_LIVE[0].load(Ordering::Relaxed), mb(&CARD_BYTES[0]), mb(&MAPPED[0]),
+        mb(&COLD[0]), mb(&COLD[1]), mb(&COLD[2])
+    )
+}
+
 impl Drop for Shadow {
     fn drop(&mut self) {
         // Never counted (`Shadow::pieces`).
@@ -2006,18 +2089,18 @@ impl Drop for Shadow {
         }
         if self.uploaded.is_some() {
             UPLOADED_LIVE[0].fetch_sub(1, Ordering::Relaxed);
-            UPLOADED_LIVE[1].fetch_sub(self.len.next_multiple_of(1 << 16), Ordering::Relaxed);
+            UPLOADED_LIVE[1].fetch_sub(self.width(), Ordering::Relaxed);
         } else if self.fed {
             // Not among the copies of memory the GPU owns.
         } else if self.owned {
             OWNED_LIVE[0].fetch_sub(1, Ordering::Relaxed);
-            OWNED_LIVE[1].fetch_sub(self.len.next_multiple_of(1 << 16), Ordering::Relaxed);
+            OWNED_LIVE[1].fetch_sub(self.width(), Ordering::Relaxed);
             if window {
                 OWNED_LIVE[2].fetch_sub(1, Ordering::Relaxed);
             }
             if self.taken {
                 TAKEN_LIVE[0].fetch_sub(1, Ordering::Relaxed);
-                TAKEN_LIVE[1].fetch_sub(self.len.next_multiple_of(1 << 16), Ordering::Relaxed);
+                TAKEN_LIVE[1].fetch_sub(self.width(), Ordering::Relaxed);
             }
         } else if self.card.is_none() && !window && !self.mapped && self.len.next_multiple_of(1 << 16) < CARD_LEAST {
             SMALL[0].fetch_sub(1, Ordering::Relaxed);
@@ -2330,12 +2413,17 @@ impl Shadow {
         (self.start + self.len).saturating_sub(address)
     }
 
+    /// The bytes of the buffer of a copy in the card's memory.
+    fn width(&self) -> u64 {
+        if self.tight { crate::ownedslab::tight_size(self.len) } else { self.len.next_multiple_of(1 << 16) }
+    }
+
     /// Bytes from a title address to the end of the host buffer: a copy in
-    /// the card's memory is made on 64 KiB ([`Shadow::owned_copy`],
+    /// the card's memory is made on 256 bytes or more ([`Shadow::owned_copy`],
     /// [`Shadow::uploaded_copy`]), so a view the host wants on 256 bytes
     /// has room past the title's last byte.
     pub(crate) fn room(&self, address: u64) -> u64 {
-        let width = if self.owned { self.len.next_multiple_of(1 << 16) } else { self.len };
+        let width = if self.owned { self.width() } else { self.len };
         (self.start + width).saturating_sub(address)
     }
 
@@ -2537,6 +2625,10 @@ impl Shadow {
             flights: Mutex::default(),
             before: Mutex::default(),
             used: AtomicU64::new(crate::host::moment()),
+            alone: false,
+            let_down: AtomicBool::new(false),
+            tight: false,
+            named: AtomicU64::new(crate::frame::current()),
             asked: [AtomicU64::new(u64::MAX), AtomicU64::new(0)],
             unsized_asks: AtomicU64::new(0),
             id: {
@@ -2601,7 +2693,7 @@ impl Shadow {
         let pooled = if window { None } else { crate::poolheap::buffer_where(start as usize, size) }.and_then(|place| {
             let buffer = match &place {
                 crate::poolheap::Where::Placed(heap, offset, placement) => host()?
-                    .owned_title_buffer(size, Some((heap, *offset)))
+                    .owned_title_buffer(size, Some((heap, *offset)), D3D12_RESOURCE_FLAG_NONE)
                     .filter(|buffer| {
                         let ok = crate::poolheap::hold(buffer, heap);
                         if ok {
@@ -2629,19 +2721,25 @@ impl Shadow {
         // Else placed with other copies (`crate::ownedslab`). Not a readback
         // object: its clearing and its bytes would go up in one list with
         // nothing to order them (`Host::readback_up_send`).
-        let mut stale = false;
+        let (mut stale, mut tight) = (false, false);
         let pooled = pooled.or_else(|| {
             if readback.is_some() {
                 return None;
             }
             let host = host()?;
-            let made = crate::ownedslab::buffer(size, false, |heap, at| host.owned_title_buffer(size, Some((heap, at))))?;
+            let (size, on) = crate::ownedslab::card_size(len);
+            let flags = if on { crate::ownedslab::TIGHT_FLAG } else { D3D12_RESOURCE_FLAG_NONE };
+            let made = crate::ownedslab::buffer(size, false, |heap, at| {
+                host.owned_title_buffer(size, Some((heap, at)), flags)
+            })?;
             stale = made.stale;
+            tight = on;
             Some(made.buffer)
         });
+        let alone = pooled.is_none();
         let buffer = match pooled {
             Some(buffer) => buffer,
-            None => host()?.owned_title_buffer(size, None)?,
+            None => host()?.owned_title_buffer(size, None, D3D12_RESOURCE_FLAG_NONE)?,
         };
         crate::host::name(&buffer, || format!("title memory {start:#x}+{len:#x}, the GPU's"));
         // SAFETY: a live buffer.
@@ -2650,7 +2748,10 @@ impl Shadow {
         *shadow.watched.get_mut() = NOT_WATCHED;
         shadow.window = window;
         shadow.owned = true;
+        shadow.alone = alone;
         shadow.stale = stale;
+        shadow.tight = tight;
+        let size = shadow.width();
         shadow.taken = taken;
         shadow.readback = readback;
         OWNED_LIVE[0].fetch_add(1, Ordering::Relaxed);
@@ -2661,6 +2762,11 @@ impl Shadow {
         if shadow.taken {
             TAKEN_LIVE[0].fetch_add(1, Ordering::Relaxed);
             TAKEN_LIVE[1].fetch_add(size, Ordering::Relaxed);
+        }
+        if size >= 2 << 20 && crate::hostmem::mem_log_enabled() {
+            let (pool, taken, readback) = (shadow.window, shadow.taken, shadow.readback.is_some());
+            tracing::info!(start = format_args!("{start:#x}"), mb = size >> 20, window = pool, taken, readback,
+                "host copy: a large one of memory the GPU owns (LARP_MEM_LOG)");
         }
         tracing::trace!(
             start = format_args!("{start:#x}"),
@@ -2772,7 +2878,7 @@ impl Shadow {
         if let Some(buffer) = made.iter().find(|m| m.0 == from) {
             return Some((buffer.1.clone(), rel_offset, bytes));
         }
-        let buffer = host()?.uav_buffer_from(&lines.heap, from, bytes)?;
+        let buffer = host()?.uav_buffer_from(&lines.heap, from, bytes, D3D12_RESOURCE_FLAG_NONE)?;
         crate::host::name(&buffer, || {
             format!("the title's graphics heap fed in the card's memory from {from:#x}, for typed views on an element")
         });
@@ -2831,11 +2937,19 @@ impl Shadow {
         } else {
             None
         };
+        let (mut alone, mut tight) = (false, false);
+        let (slab, on) = crate::ownedslab::card_size(len);
         let (buffer, object_direct, stale) = match direct {
             Some((buffer, map)) => (buffer, Some(Box::new(objdirect::Direct::new(map))), false),
-            None => match crate::ownedslab::shadow_buffer(size, false) {
-                Some(made) => (made.buffer, None, made.stale),
-                None => (host()?.uav_buffer(crate::hostmem::Pool::Copies, size)?, None, false),
+            None => match crate::ownedslab::shadow_buffer(slab, false) {
+                Some(made) => {
+                    tight = on;
+                    (made.buffer, None, made.stale)
+                }
+                None => {
+                    alone = true;
+                    (host()?.uav_buffer(crate::hostmem::Pool::Copies, size)?, None, false)
+                }
             },
         };
         crate::host::name(&buffer, || format!("buffer object {start:#x}+{len:#x}, uploaded"));
@@ -2844,6 +2958,9 @@ impl Shadow {
         let mut shadow = Shadow::new_with_tracking(buffer, std::ptr::null_mut(), gpu, start, len, false);
         *shadow.watched.get_mut() = NOT_WATCHED;
         shadow.owned = true;
+        shadow.alone = alone;
+        shadow.tight = tight;
+        let size = shadow.width();
         shadow.uploaded = Some(object);
         shadow.object_direct = object_direct;
         shadow.stale = stale;
@@ -4873,7 +4990,7 @@ fn push_zero_clear(sends: &mut Sends, copy: &Arc<Shadow>) {
         copy: copy.clone(),
         upload: zeros.clone(),
         offset: 0,
-        len: copy.len.next_multiple_of(1 << 16),
+        len: copy.width(),
         arena: None,
     });
     OWNED_WAITING.store(true, Ordering::Release);

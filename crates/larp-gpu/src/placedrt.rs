@@ -61,6 +61,20 @@ pub(crate) fn eligible(d: &D3D12_RESOURCE_DESC) -> bool {
         && FORMATS.contains(&d.Format)
 }
 
+/// The key a placed texture holds its heap by.
+const HOLD: windows::core::GUID =
+    windows::core::GUID::from_u128(0x8156_9552_310b_41d2_8548_0cd5_b621_8052);
+
+/// The heap of its own `texture` holds, if [`make`] placed it in one.
+pub(crate) fn heap_of(texture: &ID3D12Resource) -> Option<ID3D12Heap> {
+    let mut heap: Option<ID3D12Heap> = None;
+    let mut size = size_of::<Option<ID3D12Heap>>() as u32;
+    // SAFETY: an interface set under the key comes back as one pointer, with a
+    // reference of its own that `heap` then owns; [`HOLD`] only names heaps.
+    unsafe { texture.GetPrivateData(&HOLD, &mut size, Some((&raw mut heap).cast())) }.ok()?;
+    heap
+}
+
 /// The size and alignment of the heap of a texture of allocation size and
 /// alignment `plain` and, where known, those made castable: the larger of
 /// each, the alignment at least a heap's 64 KiB, the size a multiple of it.
@@ -204,8 +218,6 @@ fn place(
     .map_err(refused("CreatePlacedResource2"))?;
     let texture = texture.ok_or(("CreatePlacedResource2", E_FAIL.into()))?;
     // {81569552-310B-41D2-8548-0CD5B6218052}
-    const HOLD: windows::core::GUID =
-        windows::core::GUID::from_u128(0x8156_9552_310b_41d2_8548_0cd5_b621_8052);
     // SAFETY: a plain call on a live object; the host takes a reference of
     // its own to the heap and releases it when it destroys the texture.
     unsafe { texture.SetPrivateDataInterface(&HOLD, &heap) }

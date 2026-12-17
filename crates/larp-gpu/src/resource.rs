@@ -1178,6 +1178,10 @@ pub(crate) struct HostTexture {
     /// It lies in the alias pool's heap (`crate::poolheap::tag_placement`):
     /// its memory may be other members' too (`crate::barriers` `taken`).
     pooled: bool,
+    /// The frame a list last named it in, and whether its residency priority
+    /// was let down since ([`rank_drawn`]).
+    named: std::sync::atomic::AtomicU64,
+    let_down: std::sync::atomic::AtomicBool,
 }
 
 /// The layouts of a host texture's subresources ([`HostTexture::layouts`]):
@@ -1618,6 +1622,10 @@ fn hosted(this: This, make: bool) -> Option<Made> {
     }
     COPIES_MADE.fetch_add(1, Relaxed);
     let host = std::sync::Arc::new(host);
+    // Target, depth or unordered access: what `keep_drawn_resident` ranks.
+    if host.flags & 7 != 0 && !host.pooled {
+        drawn().push(std::sync::Arc::downgrade(&host));
+    }
     // A texture of the title's events: filled whole from title memory
     // now (what its last event left there), ahead of the next
     // submission, and fed from then on. Under the lock: a thread that
@@ -1891,6 +1899,29 @@ fn host_bytes(desc: windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DESC) -
 }
 
 impl HostTexture {
+    /// A list being recorded names it for the first time ([`rank_drawn`]).
+    pub(crate) fn named_now(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.named.store(crate::frame::current(), Relaxed);
+        if self.let_down.load(Relaxed) {
+            // Under the lock, so that a letting down does not land after it.
+            let _drawn = drawn();
+            if self.let_down.swap(false, Relaxed) {
+                use windows::Win32::Graphics::Direct3D12::{D3D12_RESIDENCY_PRIORITY, D3D12_RESIDENCY_PRIORITY_HIGH};
+                self.rank_as(D3D12_RESIDENCY_PRIORITY(D3D12_RESIDENCY_PRIORITY_HIGH.0 | 0xFFFF));
+            }
+        }
+    }
+
+    /// Ranks its memory: its heap's where it has one of its own.
+    fn rank_as(&self, priority: windows::Win32::Graphics::Direct3D12::D3D12_RESIDENCY_PRIORITY) {
+        let Some(device) = crate::host::host().and_then(|h| h.device10()) else { return };
+        match crate::placedrt::heap_of(&self.texture) {
+            Some(heap) => rank(device, &heap, priority),
+            None => rank(device, &self.texture, priority),
+        }
+    }
+
     /// The host copy of a title texture, made in host layout `layout`.
     fn new(texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource, layout: u32) -> HostTexture {
         use std::sync::atomic::Ordering::Relaxed;
@@ -1912,6 +1943,8 @@ impl HostTexture {
             cast_viewed: std::sync::atomic::AtomicBool::new(false),
             rest: None,
             pooled: crate::poolheap::placement_of(&texture).is_some(),
+            named: std::sync::atomic::AtomicU64::new(crate::frame::current()),
+            let_down: std::sync::atomic::AtomicBool::new(false),
             texture,
         }
     }
@@ -2568,7 +2601,9 @@ fn host_texture(
             if !pooled.get() {
                 match own_heap.take() {
                     Some(h) => {
-                        crate::hostmem::heap(crate::hostmem::Pool::Textures, &h);
+                        crate::hostmem::heap_of(crate::hostmem::Pool::Textures, &h, windows::core::Interface::as_raw(&t) as usize, || {
+                            format!("{}x{} format {} flags {:#x}, placed", d.width, d.height, d.format, d.flags)
+                        });
                         // A placed resource takes its heap's priority.
                         if d.flags & (TARGET | DEPTH | UNORDERED) != 0 {
                             keep_drawn_resident(&device, &h);
@@ -2611,13 +2646,69 @@ fn keep_drawn_resident(
     device: &windows::Win32::Graphics::Direct3D12::ID3D12Device10,
     texture: &impl windows::core::Interface,
 ) {
-    use windows::Win32::Graphics::Direct3D12::{D3D12_RESIDENCY_PRIORITY, D3D12_RESIDENCY_PRIORITY_HIGH, ID3D12Pageable};
+    use windows::Win32::Graphics::Direct3D12::{D3D12_RESIDENCY_PRIORITY, D3D12_RESIDENCY_PRIORITY_HIGH};
+    rank(device, texture, D3D12_RESIDENCY_PRIORITY(D3D12_RESIDENCY_PRIORITY_HIGH.0 | 0xFFFF));
+}
+
+/// The textures [`keep_drawn_resident`] ranked that the title owns.
+static DRAWN: std::sync::Mutex<Vec<std::sync::Weak<HostTexture>>> = std::sync::Mutex::new(Vec::new());
+
+fn drawn() -> std::sync::MutexGuard<'static, Vec<std::sync::Weak<HostTexture>>> {
+    DRAWN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Frames no list names a drawn texture before [`rank_drawn`] lets it down.
+const DRAWN_IDLE: u64 = 300;
+
+/// Once a second: while the card is past its target, a drawn texture no list
+/// named for [`DRAWN_IDLE`] frames goes to the system's default priority, that
+/// of the streamed textures, and back to the top at its next naming
+/// ([`HostTexture::named_now`]). With ray tracing off about 130 MB of targets
+/// the title made and no pass uses stood above everything the frame samples.
+/// Not under the default: a shader may still read one through the title's
+/// heap with no list naming it.
+pub(crate) fn rank_drawn() {
+    use std::sync::atomic::Ordering::Relaxed;
+    use windows::Win32::Graphics::Direct3D12::D3D12_RESIDENCY_PRIORITY_NORMAL;
+    let over = crate::cardmem::figures().is_some_and(|f| f.used > f.target());
+    let now = crate::frame::current();
+    let mut let_down = 0;
+    drawn().retain(|texture| {
+        let Some(t) = texture.upgrade() else { return false };
+        if over && drawn_idle(now, t.named.load(Relaxed)) && !t.let_down.swap(true, Relaxed) {
+            t.rank_as(D3D12_RESIDENCY_PRIORITY_NORMAL);
+            let_down += t.bytes;
+        }
+        true
+    });
+    if let_down > 0 && crate::hostmem::mem_log_enabled() {
+        tracing::info!(mb = let_down >> 20, "render targets: idle ones let down to the default residency priority (LARP_MEM_LOG)");
+    }
+}
+
+fn drawn_idle(now: u64, named: u64) -> bool {
+    now.saturating_sub(named) > DRAWN_IDLE
+}
+
+#[test]
+fn a_drawn_texture_is_idle_only_after_its_last_naming() {
+    assert!(!drawn_idle(1000, 1000 - DRAWN_IDLE));
+    assert!(drawn_idle(1001, 1000 - DRAWN_IDLE));
+    // Named by a thread already in the next frame.
+    assert!(!drawn_idle(1000, 1001));
+}
+
+fn rank(
+    device: &windows::Win32::Graphics::Direct3D12::ID3D12Device10,
+    texture: &impl windows::core::Interface,
+    priority: windows::Win32::Graphics::Direct3D12::D3D12_RESIDENCY_PRIORITY,
+) {
+    use windows::Win32::Graphics::Direct3D12::ID3D12Pageable;
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*ON.get_or_init(|| crate::enabled_by_default("LARP_RESIDENCY_PRIORITY")) {
         return;
     }
     let Ok(pageable) = texture.cast::<ID3D12Pageable>() else { return };
-    let priority = D3D12_RESIDENCY_PRIORITY(D3D12_RESIDENCY_PRIORITY_HIGH.0 | 0xFFFF);
     // SAFETY: a live committed resource or heap of the device's and one priority for it.
     let set = unsafe { device.SetResidencyPriority(1, &Some(pageable), &priority) };
     if let Err(error) = set {

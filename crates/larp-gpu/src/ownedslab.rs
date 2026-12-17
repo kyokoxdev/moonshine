@@ -32,8 +32,8 @@ use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Foundation::{E_NOINTERFACE, E_POINTER, S_OK};
 use windows::Win32::Graphics::Direct3D12::{
-    D3D12_HEAP_DESC, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS, D3D12_HEAP_PROPERTIES,
-    D3D12_HEAP_TYPE_DEFAULT, ID3D12Heap, ID3D12Resource,
+    D3D12_FEATURE, D3D12_HEAP_DESC, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS, D3D12_HEAP_PROPERTIES,
+    D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_FLAGS, ID3D12Heap, ID3D12Resource,
 };
 use windows::core::{GUID, HRESULT, IUnknown, Interface};
 
@@ -45,6 +45,50 @@ const LARGEST: u64 = 1 << 20;
 const ALIGN: u64 = 1 << 16;
 /// What the heaps kept may hold past twice the copies alive.
 const SLACK: u64 = 64 << 20;
+
+/// Zeroed bytes kept behind a copy placed tightly ([`tight`]): typed views
+/// reach this far past the title's last element
+/// (`crate::descriptor::host` `VIEW_SLACK`).
+const TAIL: u64 = 4096;
+/// A tight copy's placement alignment: a constant buffer view's.
+const TIGHT: u64 = 256;
+
+/// `D3D12_RESOURCE_FLAG_USE_TIGHT_ALIGNMENT`, which the bindings lack.
+pub(crate) const TIGHT_FLAG: D3D12_RESOURCE_FLAGS = D3D12_RESOURCE_FLAGS(0x400);
+
+/// Whether small copies on the card are placed on [`TIGHT`] bytes instead of
+/// [`ALIGN`] (the host's `D3D12_FEATURE_D3D12_TIGHT_ALIGNMENT`, Agility SDK
+/// 618 on; `LARP_TIGHT_COPIES=0`: never). In Vice City as a Series S some
+/// 6,000 copies held 347 MB of nothing but rounding to 64 KiB.
+fn tight() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        const FEATURE: D3D12_FEATURE = D3D12_FEATURE(54);
+        let mut tier = 0i32;
+        let on = crate::enabled_by_default("LARP_TIGHT_COPIES")
+            && crate::host::host().is_some_and(|host| {
+                // SAFETY: the feature's data is its tier, one enum.
+                unsafe { host.device.CheckFeatureSupport(FEATURE, (&raw mut tier).cast(), size_of_val(&tier) as u32) }
+                    .is_ok()
+            })
+            && tier > 0;
+        tracing::info!(on, tier, "host copies: small ones placed tightly (LARP_TIGHT_COPIES)");
+        on
+    })
+}
+
+/// The bytes of the card's buffer for a copy of `len` bytes, and whether it
+/// is placed tightly.
+pub(crate) fn card_size(len: u64) -> (u64, bool) {
+    let whole = len.next_multiple_of(ALIGN);
+    if whole <= LARGEST && enabled() && tight() { (tight_size(len), true) } else { (whole, false) }
+}
+
+/// `len` and [`TAIL`] on [`TIGHT`] bytes, at most what rounding to
+/// [`ALIGN`] takes.
+pub(crate) fn tight_size(len: u64) -> u64 {
+    (len + TAIL).next_multiple_of(TIGHT).min(len.next_multiple_of(ALIGN))
+}
 
 /// The bytes of copies placed and alive, and of the heaps kept for them.
 #[derive(Default)]
@@ -116,6 +160,8 @@ impl<H> Slab<H> {
 /// The heaps copies are placed in, of `H` (a host heap; a stand-in in the
 /// tests), by a number no other heap has had.
 struct Slabs<H> {
+    /// What ranges are cut on.
+    align: u64,
     counts: Counts,
     heaps: BTreeMap<u64, Slab<H>>,
     made: u64,
@@ -132,6 +178,7 @@ struct Range {
 impl<H: Clone> Slabs<H> {
     const fn new() -> Self {
         Slabs {
+            align: ALIGN,
             counts: Counts { live: AtomicU64::new(0), kept: AtomicU64::new(0) },
             heaps: BTreeMap::new(),
             made: 0,
@@ -145,7 +192,7 @@ impl<H: Clone> Slabs<H> {
         if size == 0 || size > LARGEST {
             return None;
         }
-        let bytes = size.next_multiple_of(ALIGN);
+        let bytes = size.next_multiple_of(self.align);
         // The fullest first: the emptiest are then left to empty.
         let mut fullest: Vec<(u64, u64)> = self.heaps.iter().map(|(&n, slab)| (slab.live, n)).collect();
         fullest.sort_unstable_by(|a, b| b.cmp(a));
@@ -262,7 +309,12 @@ pub(crate) fn buffer(
     if !shared {
         zeros()?;
     }
-    let (heap, range, stale) = slabs(shared).place(size, || make_heap(shared))?;
+    let align = if !shared && tight() { TIGHT } else { ALIGN };
+    let (heap, range, stale) = {
+        let mut slabs = slabs(shared);
+        slabs.align = align;
+        slabs.place(size, || make_heap(shared))?
+    };
     let Some(buffer) = make(&heap, range.at) else {
         give_back(shared, range);
         return None;
@@ -289,7 +341,8 @@ pub(crate) fn shadow_buffer(size: u64, shared: bool) -> Option<Made> {
         return None;
     }
     let host = crate::host::host()?;
-    let made = buffer(size, shared, |heap, at| host.uav_buffer_from(heap, at, size))?;
+    let flags = if shared || !tight() { D3D12_RESOURCE_FLAG_NONE } else { TIGHT_FLAG };
+    let made = buffer(size, shared, |heap, at| host.uav_buffer_from(heap, at, size, flags))?;
     crate::host::note_buffer(if shared { "shared" } else { "unordered access" }, &made.buffer, size);
     Some(made)
 }
@@ -383,7 +436,9 @@ fn properties(shared: bool) -> D3D12_HEAP_PROPERTIES {
 }
 
 fn make_heap(shared: bool) -> Option<ID3D12Heap> {
-    if !shared && !crate::cardmem::may_grow(HEAP) {
+    // Past the card's target a heap is refused, and each copy takes 64 KiB or
+    // more of its own: tight ones take less together in a heap.
+    if !shared && !tight() && !crate::cardmem::may_grow(HEAP) {
         return None;
     }
     let host = crate::host::host()?;
@@ -439,6 +494,22 @@ mod tests {
         assert_eq!(properties(false).Type, D3D12_HEAP_TYPE_DEFAULT);
         assert!(shadow_buffer(0, true).is_none());
         assert!(shadow_buffer(LARGEST + 1, false).is_none());
+    }
+
+    #[test]
+    fn a_tight_copy_keeps_its_tail_and_never_outgrows_64_kib() {
+        for len in [1, 255, 256, 4096, 60_000, ALIGN - TAIL, ALIGN - 1, ALIGN, ALIGN + 1, LARGEST - 1, LARGEST] {
+            let size = tight_size(len);
+            assert!(size >= len && size <= len.next_multiple_of(ALIGN), "{len}: {size}");
+            assert!(size.is_multiple_of(TIGHT));
+            assert!(size >= len + TAIL || size == len.next_multiple_of(ALIGN), "{len}: {size}");
+        }
+        assert_eq!(tight_size(1), 4352);
+        let mut slabs = Slabs::<u32>::new();
+        slabs.align = TIGHT;
+        let a = slabs.place(tight_size(1), || Some(0)).unwrap().1;
+        let b = slabs.place(tight_size(1), || unreachable!()).unwrap().1;
+        assert_eq!((a.at, b.at), (0, 4352));
     }
 
     #[test]

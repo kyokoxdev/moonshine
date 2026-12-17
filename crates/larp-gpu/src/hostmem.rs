@@ -43,9 +43,10 @@
 //! nothing else. The counts are atomics, read without a lock of the
 //! layer's by the panel four times a second ([`now`]).
 
+use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D12::*;
@@ -191,39 +192,75 @@ pub(crate) fn committed(pool: Pool, heap: &D3D12_HEAP_PROPERTIES, resource: &ID3
         // SAFETY: a plain query on a live device.
         unsafe { host.device.GetResourceAllocationInfo(0, &[desc]).SizeInBytes }
     };
-    if pool == Pool::Textures && bytes >= BIG_TEXTURE && mem_log_enabled() {
-        // `LARP_MEM_LOG=1`: which texture objects hold the pool's memory.
-        tracing::info!(
-            mb = bytes >> 20,
-            width = desc.Width,
-            height = desc.Height,
-            depth_or_layers = desc.DepthOrArraySize,
-            mips = desc.MipLevels,
-            format = desc.Format.0,
-            samples = desc.SampleDesc.Count,
-            flags = desc.Flags.0,
-            on_card = place_of(heap) == Place::Card,
-            "card memory: a large texture object"
-        );
-    }
     if place_of(heap) == Place::Card && hot_buffers(pool) {
         rank_hot(resource);
     }
-    tag(resource, pool, place_of(heap), bytes);
+    tag(resource, resource.as_raw() as usize, pool, place_of(heap), bytes, || {
+        format!(
+            "{}x{}x{} mips {} format {} flags {}",
+            desc.Width, desc.Height, desc.DepthOrArraySize, desc.MipLevels, desc.Format.0, desc.Flags.0
+        )
+    });
 }
 
-/// The size from which [`committed`] names a texture object with `LARP_MEM_LOG=1`.
-const BIG_TEXTURE: u64 = 8 << 20;
+/// `LARP_MEM_LOG=1`: the objects on the card of [`BIG`] bytes and over, by
+/// their [`Tag`]'s address: which they are is the question whenever a pool is
+/// larger than expected, and the pools' sums don't say.
+static CENSUS: Mutex<BTreeMap<usize, Big>> = Mutex::new(BTreeMap::new());
+
+struct Big {
+    pool: Pool,
+    bytes: u64,
+    what: String,
+    /// The host object lists name it by ([`used`]).
+    object: usize,
+}
+
+/// The frame a list last named each object in, with `LARP_MEM_LOG=1`.
+static USED: Mutex<BTreeMap<usize, u64>> = Mutex::new(BTreeMap::new());
+
+/// A list being recorded names host object `object` for the first time.
+pub(crate) fn used(object: &impl Interface) {
+    if mem_log_enabled() {
+        USED.lock().unwrap_or_else(|e| e.into_inner()).insert(object.as_raw() as usize, crate::frame::current());
+    }
+}
+
+const BIG: u64 = 2 << 20;
+
+/// The lines of [`CENSUS`] at frame `now`: alike objects together, those no
+/// list named in the last 300 frames apart, the most bytes first.
+fn census(all: &BTreeMap<usize, Big>, used: &BTreeMap<usize, u64>, now: u64) -> Vec<String> {
+    let mut alike: BTreeMap<(&str, u64, &str, bool), u64> = BTreeMap::new();
+    for big in all.values() {
+        let idle = used.get(&big.object).is_none_or(|&at| now.saturating_sub(at) > 300);
+        *alike.entry((big.pool.name(), big.bytes, &big.what, idle)).or_default() += 1;
+    }
+    let mut alike: Vec<_> = alike.into_iter().collect();
+    alike.sort_by_key(|&((_, bytes, ..), n)| std::cmp::Reverse(bytes * n));
+    alike
+        .into_iter()
+        .map(|((pool, bytes, what, idle), n)| {
+            let idle = if idle { " IDLE" } else { "" };
+            format!("{pool}: {n} of {:.1}, {what}{idle}", bytes as f64 / (1 << 20) as f64)
+        })
+        .collect()
+}
 
 /// `heap`, made for `pool` and used whole by it, is counted into it until
 /// the host destroys it.
 pub(crate) fn heap(pool: Pool, heap: &ID3D12Heap) {
+    heap_of(pool, heap, heap.as_raw() as usize, || "a heap".to_owned());
+}
+
+/// [`heap`], for host object `object`, which `what` describes.
+pub(crate) fn heap_of(pool: Pool, heap: &ID3D12Heap, object: usize, what: impl FnOnce() -> String) {
     // SAFETY: a plain query of a live heap.
     let desc = unsafe { heap.GetDesc() };
     if place_of(&desc.Properties) == Place::Card && hot_buffers(pool) {
         rank_hot(heap);
     }
-    tag(heap, pool, place_of(&desc.Properties), desc.SizeInBytes);
+    tag(heap, object, pool, place_of(&desc.Properties), desc.SizeInBytes, what);
 }
 
 /// The pools of buffers the frame reads in every pass: [`rank_hot`] ranks
@@ -242,19 +279,37 @@ fn hot_buffers(pool: Pool) -> bool {
 /// `LARP_RESIDENCY_BUFFERS=0` (or `LARP_RESIDENCY_PRIORITY=0`): left at the
 /// default.
 pub(crate) fn rank_hot<T: Interface>(object: &T) {
-    static ON: OnceLock<bool> = OnceLock::new();
-    if !*ON.get_or_init(|| {
-        crate::enabled_by_default("LARP_RESIDENCY_PRIORITY") && crate::enabled_by_default("LARP_RESIDENCY_BUFFERS")
-    }) {
+    if !ranks_buffers() {
         return;
     }
     let Some(host) = crate::host::host() else { return };
     let (Ok(device), Ok(pageable)) = (host.device.cast::<ID3D12Device1>(), object.cast::<ID3D12Pageable>()) else {
         return;
     };
-    let priority = D3D12_RESIDENCY_PRIORITY(0x9000_0000_u32 as i32);
     // SAFETY: a live object of the device's and one priority for it.
-    let _ = unsafe { device.SetResidencyPriority(1, &Some(pageable), &priority) };
+    let _ = unsafe { device.SetResidencyPriority(1, &Some(pageable), &HOT) };
+}
+
+/// The hot buffers' priority ([`rank_hot`]).
+const HOT: D3D12_RESIDENCY_PRIORITY = D3D12_RESIDENCY_PRIORITY(0x9000_0000_u32 as i32);
+
+fn ranks_buffers() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        crate::enabled_by_default("LARP_RESIDENCY_PRIORITY") && crate::enabled_by_default("LARP_RESIDENCY_BUFFERS")
+    })
+}
+
+/// Ranks committed `buffers` as [`rank_hot`] does, or at the system's default.
+pub(crate) fn rank_buffers(buffers: &[ID3D12Resource], hot: bool) {
+    if buffers.is_empty() || !ranks_buffers() {
+        return;
+    }
+    let Some(device) = crate::host::host().and_then(|h| h.device.cast::<ID3D12Device1>().ok()) else { return };
+    let objects: Vec<Option<ID3D12Pageable>> = buffers.iter().filter_map(|b| b.cast().ok()).map(Some).collect();
+    let priorities = vec![if hot { HOT } else { D3D12_RESIDENCY_PRIORITY_NORMAL }; objects.len()];
+    // SAFETY: live objects of the device's and a priority for each.
+    let _ = unsafe { device.SetResidencyPriority(objects.len() as u32, objects.as_ptr(), priorities.as_ptr()) };
 }
 
 /// A heap of `crate::heaps`' of `bytes` was made at `place`;
@@ -282,8 +337,11 @@ pub(crate) fn piece_back(pool: Pool, place: Place, bytes: u64) {
 }
 
 /// Counts `bytes` at `place` into `pool` until the host destroys `object`.
-fn tag(object: &ID3D12Object, pool: Pool, place: Place, bytes: u64) {
+fn tag(object: &ID3D12Object, named: usize, pool: Pool, place: Place, bytes: u64, what: impl FnOnce() -> String) {
     let tag = Box::into_raw(Box::new(Tag { methods: &METHODS, refs: AtomicU32::new(1), pool, place, bytes }));
+    if bytes >= BIG && place == Place::Card && mem_log_enabled() {
+        CENSUS.lock().unwrap_or_else(|e| e.into_inner()).insert(tag as usize, Big { pool, bytes, what: what(), object: named });
+    }
     // SAFETY: a COM object of ours, its first field its method table; the
     // `IUnknown` made here owns the reference it was made with.
     let unknown = unsafe { IUnknown::from_raw(tag.cast()) };
@@ -351,6 +409,9 @@ impl Tag {
         if left == 0 {
             // SAFETY: the last reference: made by `Box::into_raw` in `tag`.
             let tag = unsafe { Box::from_raw(this.cast::<Tag>()) };
+            if tag.bytes >= BIG && tag.place == Place::Card && mem_log_enabled() {
+                CENSUS.lock().unwrap_or_else(|e| e.into_inner()).remove(&(this as usize));
+            }
             sub(tag.pool as usize, tag.place as usize, tag.bytes);
         }
         left
@@ -431,7 +492,7 @@ const EVERY: Duration = Duration::from_secs(30);
 /// How often the line is written when `LARP_MEM_LOG=1` is set in release builds.
 const EVERY_MEM_LOG: Duration = Duration::from_secs(10);
 
-fn mem_log_enabled() -> bool {
+pub(crate) fn mem_log_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var("LARP_MEM_LOG").as_deref() == Ok("1"))
 }
@@ -538,6 +599,23 @@ fn line(groups: Option<[[u64; 4]; 2]>, passed: bool, as_info: bool) {
     );
     if as_info {
         tracing::info!("{msg}");
+        let big = census(
+            &CENSUS.lock().unwrap_or_else(|e| e.into_inner()),
+            &USED.lock().unwrap_or_else(|e| e.into_inner()),
+            crate::frame::current(),
+        );
+        tracing::info!("objects on the card of 2 MB and over, MB (LARP_MEM_LOG): {}", big[..big.len().min(60)].join("; "));
+        tracing::info!("geometry pieces (LARP_MEM_LOG): {}", crate::pieces::held());
+        let total = |n: &std::sync::atomic::AtomicU64| n.load(Ordering::Relaxed);
+        tracing::info!(
+            frame = crate::frame::current(),
+            sends = total(&crate::sparse::GEOMETRY_SENDS[0]),
+            chunks = total(&crate::sparse::GEOMETRY_SENDS[1]),
+            copy_waits = total(&crate::pieces::TILE_WAITS),
+            "geometry chunk mappings since the start (LARP_MEM_LOG)"
+        );
+        tracing::info!("title memory copies on the card (LARP_MEM_LOG): {}", crate::shadow::on_card());
+        tracing::info!("buffer heaps on the card (LARP_MEM_LOG): {}", crate::heaps::on_card());
     } else {
         tracing::debug!("{msg}");
     }

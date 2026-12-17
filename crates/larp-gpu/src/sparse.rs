@@ -525,6 +525,10 @@ struct Op {
     heap: Option<(ID3D12Heap, u32)>,
 }
 
+/// Sends that mapped a chunk of the pieces' buffers since the start, and the chunks, for the
+/// memory line.
+pub(crate) static GEOMETRY_SENDS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
 /// The buffers' queue operations, ahead of the lists of the submission being prepared
 /// (`Host::submit`, under the submission lock): every taken chunk mapped; every chunk past its
 /// idle deadline, and every mapped chunk of a buffer that ended, mapped to NULL, its piece going
@@ -563,6 +567,7 @@ pub(crate) fn send(host: &crate::host::Host) {
             }
             k.mapped = true;
             geometry |= e.class == Class::Geometry;
+            GEOMETRY_SENDS[1].fetch_add((e.class == Class::Geometry) as u64, Ordering::Relaxed);
             let tiles = (e.chunk / TILE) as u32;
             maps.push(Op {
                 resource: e.resource.clone(),
@@ -611,6 +616,7 @@ pub(crate) fn send(host: &crate::host::Host) {
     if !maps.is_empty() {
         host.tiles_send(false, |queue| update(queue, &mut maps));
     }
+    GEOMETRY_SENDS[0].fetch_add(geometry as u64, Ordering::Relaxed);
     if geometry || (idle_geometry && host.tiles_after_copies()) {
         host.geometry_tiles_sent();
     }

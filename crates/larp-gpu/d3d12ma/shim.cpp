@@ -79,6 +79,7 @@ extern std::atomic<bool> g_LarpTlsfNarrowSearch;
 // `larp_d3d12ma_create`'s flags.
 static const UINT32 LARP_D3D12MA_INFO_CACHE = 1;
 static const UINT32 LARP_D3D12MA_NARROW_SEARCH = 2;
+static const UINT32 LARP_D3D12MA_VOLUMES_FIRST = 4;
 
 // A description as a key: every field, no padding.
 struct InfoKey {
@@ -113,6 +114,9 @@ static InfoKey key_of(const D3D12_RESOURCE_DESC* d) {
 // The most descriptions kept; past it the cache starts again.
 static const size_t INFO_KEPT = 16384;
 
+static const int POOLS = 6;
+static const int VOLUMES = 5;
+
 struct Heaps {
     bool cache = false;
     std::shared_mutex infoLock;
@@ -126,10 +130,14 @@ struct Heaps {
     // [4] xlarge non-RT (> 4 MiB)                       -> block     (32 MiB on 8 GB, 64 MiB on 12+ GB)
     // In compact mode the xlarge pool still covers a full 4K BC7 mip chain (~21 MiB).
     // With larger blocks, non-RT textures above 16 MiB use dedicated heaps.
-    D3D12MA::Pool* pools[5];
+    // [5] volumes (<= its block), the last to leave the card -> block / 2
+    // Fog, cloud and sky passes march through a few MB of noise and lighting volumes: in the PC's
+    // memory those cost a 4 GB card 10 ms a frame, and which heaps go there is chance.
+    D3D12MA::Pool* pools[POOLS];
+    bool volumes = false;
     UINT64 block;
     // Each pool's heap size, by pool.
-    UINT64 sizes[5];
+    UINT64 sizes[POOLS];
     // The bytes of pieces taken in each heap of the pools, by heap.
     // (LarpCity PR #5691.)
     std::mutex lock;
@@ -140,7 +148,7 @@ struct Heaps {
     std::unordered_map<ID3D12Heap*, Held> taken;
     // Under lock, including equal-size replacements and actual destruction
     // after GPU retirement. Rejected trial placements never become pieces.
-    UINT64 revision[5] = {};
+    UINT64 revision[POOLS] = {};
     std::atomic<UINT64> sparse_scan{0};
 };
 
@@ -166,7 +174,7 @@ static int pool_for(bool target, bool on_small, UINT64 size) {
 static UINT64 block_for_pool(UINT64 block, int pool) {
     const UINT64 tiny_block = block >= (16ULL << 20) ? (block / 4) : block;
     const UINT64 med_block  = block >= (16ULL << 20) ? (block / 2) : block;
-    const UINT64 sizes[5] = { med_block, block, tiny_block, med_block, block };
+    const UINT64 sizes[POOLS] = { med_block, block, tiny_block, med_block, block, med_block };
     return sizes[pool];
 }
 
@@ -254,14 +262,16 @@ static HRESULT create(ID3D12Device* device, IDXGIAdapter* adapter, UINT64 block,
     made->block = block;
     made->cache = (flags & LARP_D3D12MA_INFO_CACHE) != 0;
     D3D12MA::g_LarpTlsfNarrowSearch.store((flags & LARP_D3D12MA_NARROW_SEARCH) != 0, std::memory_order_relaxed);
-    for (int i = 0; i < 5; ++i) made->sizes[i] = block_for_pool(block, i);
+    made->volumes = (flags & LARP_D3D12MA_VOLUMES_FIRST) != 0;
+    for (int i = 0; i < POOLS; ++i) made->sizes[i] = block_for_pool(block, i);
     HRESULT hr = D3D12MA::CreateAllocator(&desc, &made->allocator);
-    for (int i = 0; SUCCEEDED(hr) && i < 5; ++i) {
+    for (int i = 0; SUCCEEDED(hr) && i < POOLS; ++i) {
         D3D12MA::POOL_DESC pool = {};
         pool.Flags = D3D12MA_RECOMMENDED_POOL_FLAGS;
         pool.HeapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
         pool.HeapFlags = holds(i == 1) | D3D12MA_RECOMMENDED_HEAP_FLAGS;
         pool.BlockSize = made->sizes[i];
+        if (i == VOLUMES) pool.ResidencyPriority = D3D12_RESIDENCY_PRIORITY_MAXIMUM;
         hr = made->allocator->CreatePool(&pool, &made->pools[i]);
     }
     if (FAILED(hr)) {
@@ -384,7 +394,10 @@ static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DE
         hr = heaps->allocator->AllocateMemory(&own, info, &allocation);
         *how = 2;
     } else {
-        pool = pool_for(target, on_small, info->SizeInBytes);
+        pool = heaps->volumes && !target && desc->Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D &&
+                       info->SizeInBytes <= heaps->sizes[VOLUMES]
+                   ? VOLUMES
+                   : pool_for(target, on_small, info->SizeInBytes);
         D3D12MA::ALLOCATION_DESC in = {};
         in.CustomPool = heaps->pools[pool];
         in.Flags = D3D12MA::ALLOCATION_FLAG_STRATEGY_MIN_MEMORY |
@@ -519,7 +532,7 @@ extern "C" void larp_d3d12ma_sparse(Heaps* heaps, UINT64 most, UINT64* sparse, U
     guarded([&]() -> HRESULT {
         struct Candidate { UINT64 taken, heap; int pool; };
         std::vector<Candidate> found;
-        PoolSpace pools[5] = {};
+        PoolSpace pools[POOLS] = {};
         {
             std::lock_guard<std::mutex> g(heaps->lock);
             for (const auto& [heap, held] : heaps->taken) {

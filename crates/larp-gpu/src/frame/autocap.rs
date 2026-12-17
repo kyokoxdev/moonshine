@@ -20,7 +20,9 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 /// The rates a cap may hold, fastest first.
-const STEPS: [u32; 12] = [144, 120, 100, 90, 80, 72, 60, 50, 45, 40, 36, 30];
+/// Below 30 for cards that cannot make 30 with frame generation: 15 shows
+/// as an even 30 at 2x, steadier than an uneven 15 to 19.
+const STEPS: [u32; 16] = [144, 120, 100, 90, 80, 72, 60, 50, 45, 40, 36, 30, 25, 20, 18, 15];
 /// Frames looked at (about a second at 60).
 const WINDOW: usize = 64;
 const CHECK_EVERY: u32 = 16;
@@ -443,14 +445,18 @@ mod tests {
     }
 
     #[test]
-    fn floor_is_thirty_and_never_below_the_ask() {
+    fn floor_is_fifteen_and_never_below_the_ask() {
         let mut p = Pacer::new();
         let mut t = Instant::now();
-        let slow = Duration::from_millis(60);
-        assert_eq!(run(&mut p, &mut t, SIXTY, 64, slow, slow), [Some(30)]);
+        let slow = Duration::from_millis(80);
+        assert_eq!(run(&mut p, &mut t, SIXTY, 64, slow, slow), [Some(15)]);
         let mut p = Pacer::new();
-        let thirty = step_interval(30);
-        assert!(run(&mut p, &mut t, thirty, 200, slow, slow).is_empty());
+        let fifteen = step_interval(15);
+        assert!(run(&mut p, &mut t, fifteen, 200, slow, slow).is_empty());
+        // 30 asked, 17 to 19 made: held at 15.
+        let mut p = Pacer::new();
+        let made = Duration::from_millis(56);
+        assert_eq!(run(&mut p, &mut t, step_interval(30), 64, made, made), [Some(15)]);
     }
 
     #[test]

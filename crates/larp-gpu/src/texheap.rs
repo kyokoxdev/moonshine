@@ -76,6 +76,7 @@ unsafe extern "C" {
 /// `larp_d3d12ma_create`'s flags (`d3d12ma/shim.cpp`).
 const INFO_CACHE: u32 = 1;
 const NARROW_SEARCH: u32 = 2;
+const VOLUMES_FIRST: u32 = 4;
 
 /// Whether the device's answers for a description are kept, and a
 /// texture's bytes taken from its placing.
@@ -90,8 +91,16 @@ fn narrow_search() -> bool {
     crate::perf_flags::env_bool(&ON, "LARP_TEXHEAP_FAST_SEARCH", "placed textures' heap search narrowed")
 }
 
+/// Whether volumes have heaps of their own that are the last to leave the
+/// card (`LARP_VOLUMES_FIRST=0`: with the other textures of their size).
+fn volumes_first() -> bool {
+    crate::enabled_by_default("LARP_RESIDENCY_PRIORITY") && crate::enabled_by_default("LARP_VOLUMES_FIRST")
+}
+
 fn allocator_flags() -> u32 {
-    u32::from(info_cache()) * INFO_CACHE | u32::from(narrow_search()) * NARROW_SEARCH
+    u32::from(info_cache()) * INFO_CACHE
+        | u32::from(narrow_search()) * NARROW_SEARCH
+        | u32::from(volumes_first()) * VOLUMES_FIRST
 }
 
 // Larger blocks amortize driver heap creation, but each size pool can
