@@ -2052,12 +2052,20 @@ fn elastic_next(
     // card over target), so waiting for them to stop kept a raised budget
     // for the rest of the run (#3360, #3157). The floor below still never
     // goes under the pool's use, so only new loads are refused.
-    if budget > base && ((refused == 0 && calm >= ELASTIC_CALM) || card > target) {
+    let past_target = card > target && (refused == 0 || lower_while_refused());
+    if budget > base && ((refused == 0 && calm >= ELASTIC_CALM) || past_target) {
         // Never under the pool's use, rounded up to a step.
         let floor = base.max(used.div_ceil(ELASTIC_STEP) * ELASTIC_STEP);
         return budget.saturating_sub(ELASTIC_STEP).max(floor).min(budget);
     }
     budget
+}
+
+/// `LARP_ELASTIC_LOWER_REFUSED=0`: past the target a raised budget comes
+/// down only once the title is no longer refused, as before.
+fn lower_while_refused() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::enabled_by_default("LARP_ELASTIC_LOWER_REFUSED"))
 }
 
 /// One frame's step of the elastic budget (comment above), with the card's
