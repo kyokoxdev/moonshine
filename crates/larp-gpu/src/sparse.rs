@@ -200,6 +200,13 @@ impl Idle {
     }
 }
 
+/// `LARP_SPARSE_HOT_GEOMETRY=0`: idle geometry chunks wait the full
+/// [`IDLE_US`] at the highest streaming pressure too, as before.
+fn hot_geometry() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::enabled_by_default("LARP_SPARSE_HOT_GEOMETRY"))
+}
+
 fn still_idle(mapped: bool, users: u32, idle_at: Option<u64>, queued_at: u64) -> bool {
     mapped && users == 0 && idle_at == Some(queued_at)
 }
@@ -499,7 +506,7 @@ fn release(r: &mut Registry, id: u64, first: u32, last: u32) {
         }
         if k.mapped {
             k.idle_at = Some(now);
-            idle.push((now, id, c), entry.class == Class::Geometry, crate::cardmem::pressure_level());
+            idle.push((now, id, c), entry.class == Class::Geometry && hot_geometry(), crate::cardmem::pressure_level());
             NEXT_IDLE_US.store(idle.next(), Ordering::Release);
         } else {
             entry.chunks.remove(&c);

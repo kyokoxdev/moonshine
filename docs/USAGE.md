@@ -218,6 +218,7 @@ Optional environment variables for troubleshooting are listed below. Restart the
 | `LARP_THIN_PRIORITY=normal` | Restore the previous translator thread priority and Windows power policy. |
 | `LARP_BG_ECORES=0` | Disable background efficiency-core placement on hybrid CPUs. |
 | `LARP_FG_AUTO_CAP=0` | Turn off the automatic frame cap that holds a steady base rate while frame generation runs. `1` uses it without frame generation too. |
+| `LARP_SPARSE_HOT_GEOMETRY=0` | Idle streamed geometry keeps its card memory for two seconds at the highest memory pressure too, as before. |
 | `LARP_FRAMES_AHEAD=1` | How many frames the title may build ahead of the one the card is still drawing (default 1; 2 or 3 allow more; `0` turns the limit off). A shallower queue sends frames to the screen more evenly, which frame generation needs. |
 | `LARP_EVEN_PACE=1` | Evens frames below the frame cap: a short frame waits to the steady length of the last 32 frames, so short and long frames stop alternating. A hitch changes nothing; nothing is held past 66 ms. Off unless set. |
 | `LARP_XMEM_SMALL_ARENA=0` | Gives each of the title's tiny 2 MiB-page blocks a reservation of its own again, as before. By default they share large areas reserved once, which keeps frames even after about 35 minutes of play. |
