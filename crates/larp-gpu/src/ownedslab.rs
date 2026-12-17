@@ -317,8 +317,8 @@ pub(crate) fn zero_source() -> Option<&'static ID3D12Resource> {
 pub(crate) fn sweep() {}
 
 pub(crate) fn log_mode() {
+    // Not tight(): it asks the host, and this runs while the host is made.
     enabled();
-    tight();
 }
 
 /// What [`buffer`] made.
