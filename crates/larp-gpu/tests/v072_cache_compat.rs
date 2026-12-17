@@ -103,7 +103,7 @@ fn translation_inputs() {
     pin(
         "translator",
         larp_shader::sources().iter().copied().chain([SHADER]),
-        "84489667448adc8f620585c604c8ce3a124e623e561048bea47cee5e75f8ed4b",
+        "5106b71bc397a16c968c6a0e3369288e9eba9b8b6da057413b08baf717a720b5",
     );
     // Per-program rules are deliberately excluded from sources().
     let src = repo().join("crates/larp-shader/src/emit");
@@ -176,7 +176,7 @@ fn pipeline_keys() {
             section(HOST, "fn build(", "let make = |desc:"),
             section(HOST, "fn code_bytes", "\n#[cfg(test)]"),
         ],
-        "166e4234f6dee1ad79e7d08bcb762b7b6fb540ba45a82ca0430f1d6720b3ec29",
+        "a9836034190b21ff200f6798c805a2b53425395c73d76c7c6da5d28d348576d7",
     );
     // Include the conversion both to and from sampler words, as well as
     // the ordered table and the places appended to the serialized root.
@@ -226,7 +226,7 @@ fn replacement_inputs() {
             section(build, "fn replacements()", "compile_pending(jobs,").to_owned(),
         ]),
         // Includes the local shadow sampling and filter changes pinned below.
-        "f10aa54c25619f77eecf81951f5ddc7b117795768e9dea33c9c6d06d3b4322b7",
+        "56d89f17595c6e1d782ffc838852e8065bff7f2ab14ff7752b2290c0044736f8",
     );
 }
 
