@@ -375,6 +375,36 @@ pub(crate) fn dlss_wanted() -> bool {
     }
 }
 
+/// Frames generated to each of the title's now, or asked for and offered
+/// though none is generated yet: before the first present, while the world
+/// loads, and while the title is between presents that generate. `crate::cardmem`
+/// keeps card memory for frame generation by it, so a load does not fill
+/// the card with copies before Streamline or AMD's runtime makes its own.
+/// Asked for before [`prepare`] has found what is offered, the count asked;
+/// found not offered or given up, nothing. Intel's swap chain (XeSS) is
+/// counted only once it generates. Adapted from lixonik's VODKA #3351.
+pub(crate) fn running_or_wanted() -> u32 {
+    if ASKED_GENERATOR.load(Relaxed) == 3 {
+        return generated_each();
+    }
+    let generator = chosen();
+    let offered = OFFERED[generator.index()]
+        .get()
+        .map(|found| found.as_ref().map(|&most| most_now(generator, most)).map_err(|_| ()));
+    running_or_offered(generated_each(), asked(), offered, can(generator))
+}
+
+/// [`running_or_wanted`] given the count generating now, the count asked,
+/// what the generator offers (none found yet: `None`) and whether it can run.
+fn running_or_offered(running: u32, asked: u32, offered: Option<Result<u32, ()>>, can_run: bool) -> u32 {
+    let pending = match offered {
+        Some(Ok(most)) if can_run => asked.min(most),
+        Some(_) => 0,
+        None => asked,
+    };
+    running.max(pending)
+}
+
 /// The frames generated to each of the title's as of its last present (0:
 /// off), and the generator (its index and one; 0: off); changed only by
 /// [`switch`], under the lock of [`PRESENTING`], which holds a presenting
@@ -2688,6 +2718,19 @@ pub(crate) fn report(frames: f64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn frame_generation_asked_for_counts_before_it_runs() {
+        // Not found yet: the count asked.
+        assert_eq!(super::running_or_offered(0, 0, None, true), 0);
+        assert_eq!(super::running_or_offered(0, 1, None, true), 1);
+        // Found: within what is offered, and only where it can run.
+        assert_eq!(super::running_or_offered(0, 3, Some(Ok(1)), true), 1);
+        assert_eq!(super::running_or_offered(0, 1, Some(Ok(3)), false), 0);
+        assert_eq!(super::running_or_offered(0, 1, Some(Err(())), true), 0);
+        // What runs counts whatever is asked.
+        assert_eq!(super::running_or_offered(2, 0, Some(Ok(3)), true), 2);
+    }
+
     use super::{Arc, AtomicBool, COPY_SLOTS, CopySlot, continuous_interval, copy_slot, dlss_status, recent_presents};
 
     #[test]

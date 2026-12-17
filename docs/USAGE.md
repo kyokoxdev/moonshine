@@ -221,6 +221,7 @@ Optional environment variables for troubleshooting are listed below. Restart the
 | `LARP_HEAP_PASS_HELPERS=0` | Large bursts of buffer views are remade on the recording thread alone, as before. A number sets how many helper threads make them (default half the logical processors, 2 to 6, at most 16). |
 | `LARP_SPARSE_HOT_GEOMETRY=0` | Idle streamed geometry keeps its card memory for two seconds at the highest memory pressure too, as before. |
 | `LARP_ELASTIC_LOWER_REFUSED=0` | Past the memory target, a raised texture streaming budget comes down only once the title stops asking for more, as before. |
+| `LARP_FG_ROOM_AT_LOAD=0` | Frame generation's card memory is kept free of copies only from its first generated frame, as before, not from when it is asked for. |
 | `LARP_FRAMES_AHEAD=1` | How many frames the title may build ahead of the one the card is still drawing (default 1; 2 or 3 allow more; `0` turns the limit off). A shallower queue sends frames to the screen more evenly, which frame generation needs. |
 | `LARP_EVEN_PACE=1` | Evens frames below the frame cap: a short frame waits to the steady length of the last 32 frames, so short and long frames stop alternating. A hitch changes nothing; nothing is held past 66 ms. Off unless set. |
 | `LARP_XMEM_SMALL_ARENA=0` | Gives each of the title's tiny 2 MiB-page blocks a reservation of its own again, as before. By default they share large areas reserved once, which keeps frames even after about 35 minutes of play. |
