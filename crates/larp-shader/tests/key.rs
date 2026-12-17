@@ -342,6 +342,7 @@ use Class::*;
 // Classify by use, independently of whether a setting happens to be on today.
 const GLOBALS: &[(&str, &str, &str, Class)] = &[
     ("emit/abi.rs", "unified", "ON", EnvCache("LARP_UNIFIED_ABI_PLANNER")),
+    ("emit/lower.rs", "promoted_row_zero", "ON", EnvCache("LARP_PROMOTED_ROW_ZERO")),
     (
         "emit/abi.rs",
         "promote_samplers",

@@ -1159,7 +1159,7 @@ mod tests {
             ),
             ("host.rs", "rdna2 = policy.family == crate::vendor::GpuFamily::Rdna2,"),
             ("host.rs", "&& !on_wine()"),
-            ("host.rs", "pub(crate) fn on_wine() -> bool {"),
+            ("host.rs", "pub fn on_wine() -> bool {"),
             (
                 "host.rs",
                 "!ntdll.is_null() && GetProcAddress(ntdll, c\"wine_get_version\".as_ptr().cast()).is_some()",

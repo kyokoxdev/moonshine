@@ -101,7 +101,6 @@ pub(super) fn playtest_command(mut config: Config, kind: Kind, vendor: u32) -> R
     if *workers != 0 {
         *workers = (*workers).clamp(5, 8);
     }
-    config.launch.rt = "hardware".into();
     config.validate()?;
     if kind == Kind::Shaders {
         config.launch.prepare_mode = "full".into();
