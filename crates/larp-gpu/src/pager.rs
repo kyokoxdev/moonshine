@@ -517,7 +517,7 @@ fn lower_categories() {
     let physical = crate::host::host().map_or(0, |h| h.adapter_memory());
     let process = crate::cardmem::figures().map_or(0, |f| f.budget);
     // Apply PR #746 only to a discrete NVIDIA adapter under Wine.
-    let nvidia_wine = physical != 0 && crate::host::on_wine() && larp_shader::emit::host_nvidia();
+    let nvidia_wine = physical != 0 && crate::vendor::policy().limit_pager_budget;
     let asked = auto_category_target(asked, process, physical, nvidia_wine);
     if asked == 0 {
         return;
@@ -1555,6 +1555,11 @@ fn refusal_action_for_streak(streak: u32) -> RefusalAction {
 /// Counts one refusal of `kind` against this thread's streak at `epoch`,
 /// returning the escalation action for the updated streak.
 fn note_refusal_action(kind: RefusalKind, epoch: u64) -> RefusalAction {
+    refusal_action_for_streak(note_refusal(kind, epoch))
+}
+
+/// Count consecutive refusals of this kind since the last success or free.
+fn note_refusal(kind: RefusalKind, epoch: u64) -> u32 {
     let idx = kind.spin_index();
     let streak = REFUSAL_SPIN.with(|cell| {
         let mut spins = cell.borrow_mut();
@@ -1568,12 +1573,7 @@ fn note_refusal_action(kind: RefusalKind, epoch: u64) -> RefusalAction {
         spin.streak
     });
     REFUSAL_SPIN_ACTIVE.set(true);
-    refusal_action_for_streak(streak)
-}
-
-#[cfg(test)]
-fn note_refusal(kind: RefusalKind, epoch: u64) -> bool {
-    note_refusal_action(kind, epoch) != RefusalAction::None
+    streak
 }
 
 // Keep the timed-wait boundary available for the signal and wakeup tests.
@@ -1583,7 +1583,7 @@ fn backoff_refusal_with_hook(kind: RefusalKind, backoff: Duration, on_enter_wait
         return;
     }
     let epoch = kind.epoch();
-    if note_refusal(kind, epoch) {
+    if note_refusal(kind, epoch) > REFUSAL_SPIN_THRESHOLD {
         kind.wait_timeout_with_hook(epoch, backoff, on_enter_wait);
     }
 }
@@ -2032,6 +2032,8 @@ fn elastic_arm(arena: u64) {
 /// bounds, the pool's use `used`, refusals for the budget this frame,
 /// `calm` frames without any, and the card's use against its target, of it
 /// `room` free in the texture heaps for the pool's next textures.
+/// If growth cannot use that room, being over target takes precedence
+/// over continued refusals.
 #[allow(clippy::too_many_arguments)]
 fn elastic_next(
     budget: u64,
@@ -2044,8 +2046,10 @@ fn elastic_next(
     room: u64,
     target: u64,
 ) -> u64 {
-    if refused > 0 && card.saturating_sub(room) + ELASTIC_STEP <= target && budget < most {
-        return (budget + ELASTIC_STEP).min(most);
+    // Hold at the ceiling while a step still fits. Falling through there
+    // would shrink and then regrow on identical samples above target.
+    if refused > 0 && card.saturating_sub(room) + ELASTIC_STEP <= target && budget <= most {
+        return budget.saturating_add(ELASTIC_STEP).min(most);
     }
     // Past the target the raise must come back even while the title is
     // still refused: refusals go on there by design (pressure holds the
@@ -2240,6 +2244,28 @@ mod tests {
             assert_eq!(apply_elastic_step(t, step), Some(base));
             assert_eq!(t.budget(), base);
         });
+    }
+
+    #[test]
+    fn elastic_shrinks_past_target_despite_refusals_and_stops_at_the_floor() {
+        let step = ELASTIC_STEP;
+        let base = 2 * step;
+        let target = 10 * step;
+        let next = |budget, used, card, room| elastic_next(budget, base, 6 * step, used, 1, 0, card, room, target);
+        let used = base + 1;
+        let raised = 5 * step;
+        let over = target + 1;
+        assert_eq!(next(raised, used, over, 0), 4 * step);
+        assert_eq!(next(4 * step, used, over, 0), 3 * step);
+        assert_eq!(next(3 * step, used, over, 0), 3 * step);
+        assert_eq!(next(base, 0, over, 0), base);
+        assert_eq!(next(raised, used, target, 0), raised);
+        // Growth still takes precedence when a full step fits in reusable space.
+        assert_eq!(next(raised, used, over, step), raised - step);
+        let ceiling = next(raised, used, over, step + 1);
+        assert_eq!(ceiling, raised + step);
+        assert_eq!(next(ceiling, used, over, step + 1), ceiling);
+        assert_eq!(next(ceiling, used, over, 0), raised);
     }
 
     #[test]
@@ -3427,11 +3453,22 @@ mod tests {
         reset_refusal_spin();
         let kind = RefusalKind::CpuSlots(2);
         for _ in 0..REFUSAL_SPIN_THRESHOLD {
-            assert!(!note_refusal(kind, 4));
+            assert_eq!(refusal_action_for_streak(note_refusal(kind, 4)), RefusalAction::None);
         }
-        assert!(note_refusal(kind, 4));
-        assert!(!note_refusal(kind, 5));
+        assert_eq!(refusal_action_for_streak(note_refusal(kind, 4)), RefusalAction::Yield);
+        assert_eq!(note_refusal(kind, 5), 1);
         reset_refusal_spin();
+    }
+
+    #[test]
+    fn sustained_refusal_sleep_is_bounded() {
+        assert_eq!(refusal_action_for_streak(16), RefusalAction::None);
+        for count in [17, 64] {
+            assert_eq!(refusal_action_for_streak(count), RefusalAction::Yield);
+        }
+        for count in [65, 100_000, u32::MAX] {
+            assert_eq!(refusal_action_for_streak(count), RefusalAction::Wait);
+        }
     }
 
     #[test]

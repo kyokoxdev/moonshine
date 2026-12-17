@@ -51,11 +51,12 @@
 //!   upload memory on the making thread (a placed buffer's are final then);
 //!   a vertex copy's go up again at each fill ([`filled`]). The copies go
 //!   to the copy queue ahead of the next host submission, which runs behind
-//!   them (`Host::pieces_send`, [`take`]). Upload bytes waiting are bounded
+//!   them (`Host::pieces_send`, [`take_into`]). Upload bytes waiting are bounded
 //!   ([`MOST`]): a making past the bound waits for a submission to take
 //!   them, at most a second. The table's lock protects the table: upload
 //!   memory is made with no lock held and installed under the lock
-//!   afterwards ([`upload`]).
+//!   afterwards ([`upload`]). The ready queue has its own lock. A queued
+//!   copy pins its sparse mapping through submission completion.
 //! - **A piece lives as long as its buffer object.** It is made where the
 //!   title makes the object's resource (`gbuf_create_resource`) and
 //!   released where the title ends it: `gbuf_release`, which every buffer
@@ -133,7 +134,7 @@ const OWN: u64 = LARGE / 2;
 /// (a mapping is an operation on the graphics queue, which the copy queue
 /// then waits for: `Host::copies_behind_tiles`), small against what a
 /// buffer holds.
-const CHUNK: u64 = 4 << 20;
+pub(crate) const CHUNK: u64 = 4 << 20;
 /// [`CHUNK`] on a card short of memory (`crate::cardmem::tight_budget`): in
 /// Vice City as a Series S, 598 MB of pieces lay on 736 MB of 4 MiB chunks and
 /// on 637 MB of these. Neighbours are mapped together (`crate::sparse`), so
@@ -239,7 +240,7 @@ fn kind_of(vtable: usize) -> Kind {
 }
 
 struct Piece {
-    /// Which making this is (a copy queued for an older one is dropped).
+    /// Which making this is (an older upload still preparing cannot publish).
     id: u64,
     /// The slot of its buffer, its offset there and its bytes (on 256).
     slot: u32,
@@ -260,7 +261,7 @@ struct Piece {
     fills: u64,
     /// The chunks of its buffer it lies on, where the buffer is a reserved
     /// one: they keep their memory while this is held.
-    span: Option<crate::sparse::Span>,
+    span: Option<Arc<crate::sparse::Span>>,
     /// A bind was answered from it (diagnostics).
     #[cfg(feature = "diagnostics")]
     bound: bool,
@@ -288,7 +289,7 @@ struct Buffer {
 enum Rest {
     /// Units of a large buffer, with the chunks the piece held: a list
     /// started before the release may still read them.
-    Units(u32, u32, u32, Option<crate::sparse::Span>),
+    Units(u32, u32, u32, Option<Arc<crate::sparse::Span>>),
     /// An own buffer's slots.
     Own(u32),
 }
@@ -297,55 +298,6 @@ struct Upload {
     buffer: ID3D12Resource,
     data: *mut u8,
     used: u64,
-}
-
-/// A submission can take queued copies while another thread is still
-/// allocating upload memory or reading title bytes without the state lock.
-/// Both count against MOST, but only the queued bytes leave on submission.
-struct PendingUploads<R = ID3D12Resource> {
-    preparing: u64,
-    queued: u64,
-    copies: Vec<crate::host::CopyUp<R>>,
-}
-
-impl<R> Default for PendingUploads<R> {
-    fn default() -> Self {
-        Self {
-            preparing: 0,
-            queued: 0,
-            copies: Vec::new(),
-        }
-    }
-}
-
-impl<R> PendingUploads<R> {
-    fn waiting(&self) -> u64 {
-        self.preparing + self.queued
-    }
-
-    fn busy(&self, len: u64) -> bool {
-        let waiting = self.waiting();
-        waiting != 0 && len > MOST.saturating_sub(waiting)
-    }
-
-    fn reserve(&mut self, len: u64) {
-        self.preparing += len;
-    }
-
-    fn cancel(&mut self, len: u64) {
-        self.preparing -= len;
-    }
-
-    fn push(&mut self, copy: crate::host::CopyUp<R>) {
-        self.preparing -= copy.len;
-        self.queued += copy.len;
-        self.copies.push(copy);
-    }
-
-    fn take(&mut self) -> Vec<crate::host::CopyUp<R>> {
-        self.queued = 0;
-        std::mem::take(&mut self.copies)
-    }
 }
 
 #[derive(Default)]
@@ -362,7 +314,6 @@ struct State {
     /// A buffer object's piece.
     by_object: HashMap<usize, u64>,
     resting: VecDeque<(u64, Rest)>,
-    pending: PendingUploads,
     upload: Option<Upload>,
     next_id: u64,
     large_made: u64,
@@ -373,7 +324,10 @@ struct State {
 unsafe impl Send for State {}
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
-/// Signalled when a submission or a cancelled upload makes room.
+/// Only publication nests locks, always STATE then PENDING. In particular
+/// a host drain never waits for the piece table to become available.
+static PENDING: Mutex<PendingUploads> = Mutex::new(PendingUploads::new());
+/// Signalled when a submission or cancellation made room in PENDING.
 static DRAINED: Condvar = Condvar::new();
 
 fn state() -> std::sync::MutexGuard<'static, Option<State>> {
@@ -396,6 +350,10 @@ impl State {
     /// The piece holding `address`.
     fn at(&self, address: u64) -> Option<(&u64, &Piece)> {
         self.pieces.range(..=address).next_back().filter(|(a, p)| address < **a + p.len.max(UNIT))
+    }
+
+    fn current(&self, address: u64, id: u64) -> Option<&Piece> {
+        self.pieces.get(&address).filter(|p| p.id == id)
     }
 
     /// Live pieces whose system range meets `[a, b)`, by address.
@@ -717,7 +675,7 @@ fn make_upload(want: Want) -> Option<Made> {
 /// `len` bytes of upload memory: the buffer, the offset in it, where the
 /// CPU writes them. `STATE` protects the table only: memory to be made (a
 /// new upload buffer, or a buffer of its own over [`OWN_UPLOAD`]) is made
-/// with the lock let go ([`make_upload`]), so that a submission's [`take`]
+/// with the lock let go ([`make_upload`]), so that a submission's [`take_into`]
 /// is not held up by a creation; then the lock is taken again and the cut
 /// made with the new memory, which replaces the current buffer only if that
 /// still lacks room (another cut may have made one meanwhile; the spare is
@@ -842,7 +800,7 @@ pub fn make(object: usize, vtable: usize, system: usize, len: usize, bind: u16) 
                 kind,
                 written: false,
                 fills: 0,
-                span,
+                span: span.map(Arc::new),
                 #[cfg(feature = "diagnostics")]
                 bound: false,
             },
@@ -894,18 +852,17 @@ pub fn ended(object: usize, system: usize) {
 }
 
 /// `len` bytes of the system copy at `system` go up to `at` bytes into the
-/// piece `id` at `address`, queued for the next submission; dropped if the
-/// piece is gone by then.
+/// piece `id` at `address`. Only publish if the same piece is still live
+/// after preparing the upload.
 fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
     if len == 0 {
         return;
     }
-    wait_for_room(len as u64);
+    let mut reservation = reserve(&PENDING, &DRAINED, len as u64, || add(WAITS, 1));
     let upload = upload(len as u64);
     let Some((buffer, offset, data)) = upload else {
         add(NO_UPLOAD, 1);
         said_once(&SAID_UPLOAD, "pieces: no upload memory; a piece's bytes did not go up (said once; counted)");
-        release_room(state(), len as u64);
         return;
     };
     // SAFETY: the upload memory cut for these `len` bytes.
@@ -913,9 +870,9 @@ fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
     // A fill told while the bytes are read (`filled`, on another thread) may
     // queue its newer ones first, and these would then be the last to land
     // and stay: they are read again.
-    let fills = |g: &Option<State>| g.as_ref().and_then(|s| s.pieces.get(&address)).filter(|p| p.id == id).map(|p| p.fills);
+    let fills = |g: &Option<State>| g.as_ref().and_then(|s| s.current(address, id)).map(|p| p.fills);
     let mut seen = fills(&state());
-    let mut g = loop {
+    let g = loop {
         if !crate::host::read_title(system as *const u8, into) {
             add(UNREADABLE, 1);
         }
@@ -926,116 +883,328 @@ fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
         }
         seen = now;
     };
-    let s = g.get_or_insert_with(State::default);
-    let Some(to) = s.pieces.get(&address).filter(|p| p.id == id).and_then(|p| Some((s.buffers.get(&p.slot)?.resource.clone(), p.offset)))
-    else {
-        release_room(g, len as u64);
-        return;
-    };
-    let (to, offset_in) = to;
-    s.pending.push(crate::host::CopyUp {
+    let Some(s) = g.as_ref() else { return };
+    let Some(piece) = s.current(address, id) else { return };
+    let Some(destination) = s.buffers.get(&piece.slot) else { return };
+    let copy = crate::host::CopyUp {
         class: crate::host::CopyClass::Pieces,
-        to,
+        to: destination.resource.clone(),
         from: buffer,
         offset,
-        at: offset_in + at,
+        at: piece.offset + at,
         len: len as u64,
-    });
+    };
+    // Do not let release or reuse intervene between validation and publication.
+    reservation.publish(copy, piece.span.clone());
+    drop(g);
 }
 
-/// Reserve `len` bytes before dropping the lock to prepare the upload.
-/// Wait at most a second for a submission or cancellation to make room.
-fn wait_for_room(len: u64) {
-    let mut g = state();
-    let busy = |g: &Option<State>| g.as_ref().is_some_and(|s| s.pending.busy(len));
-    if busy(&g) {
-        add(WAITS, 1);
+/// Only queued bytes leave with a drain. Other producers may still be
+/// preparing uploads outside both locks (#3009).
+struct PendingUploads<R = ID3D12Resource, S = crate::sparse::Span> {
+    copies: Vec<crate::host::CopyUp<R>>,
+    // A resource reference alone cannot prevent an unsent mapping from
+    // disappearing when a piece is released before the first drain.
+    holds: Vec<Arc<S>>,
+    preparing: u64,
+    queued: u64,
+}
+
+impl<R, S> PendingUploads<R, S> {
+    const fn new() -> Self {
+        Self { copies: Vec::new(), holds: Vec::new(), preparing: 0, queued: 0 }
+    }
+
+    fn outstanding(&self) -> u64 {
+        self.preparing.saturating_add(self.queued)
+    }
+
+    fn busy(&self, len: u64) -> bool {
+        let pending = self.outstanding();
+        pending != 0 && pending.saturating_add(len) > MOST
+    }
+}
+
+/// Declared before the final table guard in go_up. A stale piece, failed
+/// upload or unwind cancels the charge after releasing both locks.
+struct PreparingGuard<'a, R, S> {
+    pending: &'a Mutex<PendingUploads<R, S>>,
+    drained: &'a Condvar,
+    len: u64,
+}
+
+impl<R, S> PreparingGuard<'_, R, S> {
+    fn publish(&mut self, copy: crate::host::CopyUp<R>, hold: Option<Arc<S>>) {
+        debug_assert_eq!(self.len, copy.len);
+        let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        // Reserve both before appending either, so unwind cannot leave an
+        // uncharged copy or a copy without its sparse mapping.
+        p.copies.reserve(1);
+        if let Some(span) = hold {
+            p.holds.reserve(1);
+            p.holds.push(span);
+        }
+        p.copies.push(copy);
+        p.preparing -= self.len;
+        p.queued += self.len;
+        self.len = 0;
+    }
+}
+
+impl<R, S> Drop for PreparingGuard<'_, R, S> {
+    fn drop(&mut self) {
+        if self.len != 0 {
+            self.pending.lock().unwrap_or_else(|e| e.into_inner()).preparing -= self.len;
+            self.drained.notify_all();
+        }
+    }
+}
+
+fn reserve<'a, R, S>(
+    pending: &'a Mutex<PendingUploads<R, S>>,
+    drained: &'a Condvar,
+    len: u64,
+    on_wait: impl FnOnce(),
+) -> PreparingGuard<'a, R, S> {
+    let mut p = pending.lock().unwrap_or_else(|e| e.into_inner());
+    if p.busy(len) {
+        on_wait();
         let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
-        while busy(&g) {
+        while p.busy(len) {
             let left = until.saturating_duration_since(std::time::Instant::now());
             if left.is_zero() {
                 add(WAIT_TIMEOUTS, 1);
                 break;
             }
-            g = DRAINED.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
+            p = drained.wait_timeout(p, left).unwrap_or_else(|e| e.into_inner()).0;
         }
     }
-    g.get_or_insert_with(State::default).pending.reserve(len);
+    p.preparing += len;
+    PreparingGuard { pending, drained, len }
 }
 
-fn release_room(mut g: std::sync::MutexGuard<'_, Option<State>>, len: u64) {
+fn try_settle(table: &Mutex<Option<State>>) {
+    let mut g = match table.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::WouldBlock) => return,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+    };
     if let Some(s) = g.as_mut() {
-        s.pending.cancel(len);
+        s.settle();
     }
     drop(g);
     DRAINED.notify_all();
 }
 
-/// The copies waiting for the submission about to start (`Host::pieces_send`,
-/// ahead of its lists).
-pub(crate) fn take() -> Vec<crate::host::CopyUp> {
-    let mut g = state();
-    let Some(s) = g.as_mut() else { return Vec::new() };
-    s.settle();
-    let copies = s.pending.take();
-    drop(g);
-    if !copies.is_empty() {
-        DRAINED.notify_all();
+/// Take every copy published before the swap, even if maintenance had
+/// to skip a busy piece table. The caller returns empty scratch vectors.
+pub(crate) fn take_into(copies: &mut Vec<crate::host::CopyUp>, holds: &mut Vec<Arc<crate::sparse::Span>>) {
+    drain_into(&STATE, &PENDING, &DRAINED, copies, holds);
+}
+
+fn drain_into<R, S>(
+    table: &Mutex<Option<State>>,
+    pending: &Mutex<PendingUploads<R, S>>,
+    drained: &Condvar,
+    copies: &mut Vec<crate::host::CopyUp<R>>,
+    holds: &mut Vec<Arc<S>>,
+) {
+    debug_assert!(copies.is_empty() && holds.is_empty());
+    try_settle(table);
+    let bytes = {
+        let mut p = pending.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::swap(copies, &mut p.copies);
+        std::mem::swap(holds, &mut p.holds);
+        std::mem::take(&mut p.queued)
+    };
+    if bytes != 0 {
+        drained.notify_all();
     }
-    copies
 }
 
 #[cfg(test)]
 mod upload_tests {
     use super::*;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
 
-    fn copy(len: u64) -> crate::host::CopyUp<()> {
-        crate::host::CopyUp {
-            class: crate::host::CopyClass::Pieces,
-            to: (),
-            from: (),
-            offset: 0,
-            at: 0,
-            len,
+    type Queue = PendingUploads<u64, ()>;
+
+    fn copy(from: u64, len: u64) -> crate::host::CopyUp<u64> {
+        crate::host::CopyUp { class: crate::host::CopyClass::Pieces, to: 42, from, offset: 0, at: 0, len }
+    }
+
+    #[test]
+    fn submission_only_releases_queued_bytes_while_producer_prepares() {
+        let pending = Mutex::new(Queue::new());
+        let drained = Condvar::new();
+        let slow = reserve(&pending, &drained, 192 << 20, || unreachable!());
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut fast = reserve(&pending, &drained, 64 << 20, || unreachable!());
+                fast.publish(copy(1, 64 << 20), None);
+                {
+                    let p = pending.lock().unwrap();
+                    assert_eq!(p.outstanding(), MOST);
+                    assert!(p.busy(1));
+                }
+                let mut copies = Vec::new();
+                for bytes in [64 << 20, 0] {
+                    drain_into(&Mutex::new(None), &pending, &drained, &mut copies, &mut Vec::new());
+                    assert_eq!(copies.drain(..).map(|c| c.len).sum::<u64>(), bytes);
+                }
+                let p = pending.lock().unwrap();
+                assert_eq!(p.outstanding(), 192 << 20);
+                assert!(!p.busy(64 << 20));
+                assert!(p.busy((64 << 20) + 1));
+                assert!(p.busy(u64::MAX));
+            });
+        });
+        drop(slow);
+        assert_eq!(pending.lock().unwrap().outstanding(), 0);
+    }
+
+    #[test]
+    fn cancellation_wakes_blocked_producer_on_oom_stale_piece_and_unwind() {
+        for reason in ["oom", "stale", "panic"] {
+            let pending = Mutex::new(Queue::new());
+            let drained = Condvar::new();
+            let (waiting, ready) = mpsc::channel();
+            let (done, woke) = mpsc::channel();
+            std::thread::scope(|scope| {
+                let guard = reserve(&pending, &drained, MOST, || unreachable!());
+                scope.spawn(|| {
+                    let _next = reserve(&pending, &drained, 1, || waiting.send(()).unwrap());
+                    done.send(()).unwrap();
+                });
+                ready.recv_timeout(Duration::from_secs(2)).unwrap();
+                let result = std::panic::catch_unwind(move || {
+                    let _guard = guard;
+                    if reason == "oom" {
+                        return;
+                    }
+                    let table = Mutex::new(State::default());
+                    let mut s = table.lock().unwrap();
+                    tests::insert(&mut s, UNIT, 0, 1);
+                    s.release(UNIT);
+                    tests::insert(&mut s, UNIT, 0, 1);
+                    s.pieces.get_mut(&UNIT).unwrap().id = UNIT + 1;
+                    assert!(s.current(UNIT, UNIT).is_none());
+                    assert!(s.current(UNIT, UNIT + 1).is_some());
+                    if reason == "panic" {
+                        panic!("cancel during preparation");
+                    }
+                });
+                assert_eq!(result.is_err(), reason == "panic");
+                woke.recv_timeout(Duration::from_millis(750)).unwrap();
+            });
+            let p = pending.lock().unwrap();
+            assert_eq!((p.preparing, p.queued), (0, 0));
+            assert!(p.copies.is_empty() && p.holds.is_empty());
         }
     }
 
     #[test]
-    fn submission_only_releases_the_copies_it_takes() {
-        let mut pending = PendingUploads::default();
-        let slow = MOST * 3 / 4;
-        let fast = MOST - slow;
-        pending.reserve(slow);
-        assert!(!pending.busy(fast));
-        pending.reserve(fast);
-        pending.push(copy(fast));
-        assert!(pending.busy(1));
-
-        assert_eq!(pending.take()[0].len, fast);
-        assert!(pending.take().is_empty());
-        assert_eq!(pending.waiting(), slow);
-        assert!(!pending.busy(fast));
-        assert!(pending.busy(fast + 1));
-
-        pending.push(copy(slow));
-        assert_eq!(pending.waiting(), slow);
-        assert_eq!(pending.take()[0].len, slow);
-        assert_eq!(pending.waiting(), 0);
+    fn lone_oversize_and_soft_timeout_keep_later_batch_charged() {
+        let pending = Mutex::new(Queue::new());
+        let drained = Condvar::new();
+        let slow = reserve(&pending, &drained, MOST + 1, || unreachable!());
+        let mut copies = Vec::new();
+        drain_into(&Mutex::new(None), &pending, &drained, &mut copies, &mut Vec::new());
+        assert!(copies.is_empty());
+        let start = Instant::now();
+        let mut later = reserve(&pending, &drained, 1, || {});
+        assert!(start.elapsed() >= Duration::from_secs(1));
+        later.publish(copy(1, 1), None);
+        drop(slow);
+        assert_eq!(pending.lock().unwrap().outstanding(), 1);
+        assert!(pending.lock().unwrap().busy(MOST));
+        drain_into(&Mutex::new(None), &pending, &drained, &mut copies, &mut Vec::new());
+        assert_eq!(copies[0].len, 1);
+        assert_eq!(pending.lock().unwrap().outstanding(), 0);
     }
 
     #[test]
-    fn cancellation_after_a_drain_keeps_later_copies_charged() {
-        let mut pending = PendingUploads::default();
-        pending.reserve(MOST);
-        assert!(pending.take().is_empty());
-        // A second producer can still proceed after the one-second timeout.
-        pending.reserve(1);
-        pending.push(copy(1));
-        pending.cancel(MOST);
-        assert!(pending.busy(MOST));
-        assert_eq!(pending.waiting(), 1);
-        assert_eq!(pending.take().len(), 1);
-        assert!(!pending.busy(MOST + 1));
+    fn paused_table_owner_cannot_block_ready_drain_and_late_publication() {
+        let mut s = State::default();
+        s.resting.push_back((0, Rest::Units(0, 0, 1, None)));
+        s.resting.push_back((u64::MAX, Rest::Units(0, 1, 1, None)));
+        let table = Mutex::new(Some(s));
+        let pending = Mutex::new(Queue::new());
+        let drained = Condvar::new();
+        reserve(&pending, &drained, 7, || unreachable!()).publish(copy(1, 7), None);
+        let (sent, received) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let mut late = reserve(&pending, &drained, 9, || unreachable!());
+            let g = table.lock().unwrap();
+            scope.spawn(|| {
+                let mut copies = Vec::with_capacity(16);
+                drain_into(&table, &pending, &drained, &mut copies, &mut Vec::new());
+                sent.send(copies).unwrap();
+            });
+            // A blocking maintenance lock would time out here. Unwinding
+            // releases the table before the scope joins its worker.
+            let first = received.recv_timeout(Duration::from_secs(2)).unwrap();
+            assert_eq!(first.len(), 1);
+            assert_eq!((first[0].from, first[0].len), (1, 7));
+            assert_eq!(g.as_ref().unwrap().resting.len(), 2);
+            assert_eq!(pending.lock().unwrap().outstanding(), 9);
+            late.publish(copy(2, 9), None);
+            drop(g);
+        });
+        let mut copies = Vec::new();
+        drain_into(&table, &pending, &drained, &mut copies, &mut Vec::new());
+        assert_eq!(copies.len(), 1);
+        assert_eq!((copies[0].from, copies[0].len), (2, 9));
+        assert!(copies.capacity() >= 16);
+        assert_eq!(pending.lock().unwrap().outstanding(), 0);
+        let g = table.lock().unwrap();
+        let resting = &g.as_ref().unwrap().resting;
+        assert_eq!(resting.len(), 1);
+        assert_eq!(resting[0].0, u64::MAX);
+    }
+
+    #[test]
+    fn empty_drain_reclaims_finished_releases_without_another_make() {
+        let mut s = State::default();
+        for first in 0..2048 {
+            s.resting.push_back((0, Rest::Units(0, first, 1, None)));
+        }
+        let table = Mutex::new(Some(s));
+        let pending = Mutex::new(Queue::new());
+        let mut copies = Vec::new();
+        drain_into(&table, &pending, &Condvar::new(), &mut copies, &mut Vec::new());
+        assert!(copies.is_empty());
+        assert!(table.lock().unwrap().as_ref().unwrap().resting.is_empty());
+    }
+
+    #[test]
+    fn released_sparse_mapping_survives_reuse_and_fifo_drain_until_retirement() {
+        let pending = Mutex::new(Queue::new());
+        let drained = Condvar::new();
+        let old = Arc::new(());
+        let mapping = Arc::downgrade(&old);
+        let new = Arc::new(());
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                reserve(&pending, &drained, 8, || unreachable!()).publish(copy(1, 8), Some(old.clone()));
+            });
+        });
+        drop(old); // Last logical piece released and settled before the first drain.
+        assert_eq!(mapping.strong_count(), 1);
+        reserve(&pending, &drained, 4, || unreachable!()).publish(copy(2, 4), Some(new.clone()));
+        assert_eq!(pending.lock().unwrap().queued, 12);
+        let (mut copies, mut holds) = (Vec::new(), Vec::new());
+        drain_into(&Mutex::new(None), &pending, &drained, &mut copies, &mut holds);
+        assert_eq!(copies.iter().map(|c| (c.to, c.from, c.len)).collect::<Vec<_>>(), [(42, 1, 8), (42, 2, 4)]);
+        assert_eq!(pending.lock().unwrap().outstanding(), 0);
+        assert_eq!(holds.len(), 2);
+        assert!(Arc::ptr_eq(&holds[1], &new));
+        drop(copies);
+        assert_eq!(mapping.strong_count(), 1);
+        drop(holds); // Completion releases the retired batch.
+        assert!(mapping.upgrade().is_none());
+        assert_eq!(Arc::strong_count(&new), 1);
     }
 }
 
@@ -1095,7 +1264,7 @@ pub(crate) fn released(system: usize, len: usize) {
 mod tests {
     use super::*;
 
-    fn insert(s: &mut State, address: u64, system: usize, used: usize) {
+    pub(super) fn insert(s: &mut State, address: u64, system: usize, used: usize) {
         s.pieces.insert(
             address,
             Piece {
@@ -1177,6 +1346,23 @@ mod tests {
         assert_eq!(s.take_for_release(8192, REACH), [64 * UNIT]);
         assert_eq!(s.take_for_release(4096, 8192), [32 * UNIT]);
         assert_eq!(s.by_system[&0], [UNIT, 32 * UNIT, 64 * UNIT]);
+    }
+
+    #[test]
+    fn dense_and_empty_pages_select_the_same_pieces_as_meeting() {
+        let mut s = State::default();
+        for i in (0..2048).rev() {
+            insert(&mut s, (i as u64 + 1) * UNIT, REACH + 32 * i, 32);
+        }
+        let expected = s.meeting(0, 3 * REACH);
+        assert_eq!(expected.len(), 2048);
+        assert_eq!(s.take_for_release(0, 3 * REACH), expected);
+        assert!(s.by_system.is_empty());
+        for address in expected {
+            s.release(address);
+        }
+        assert_eq!(s.resting.len(), 2048);
+        assert!(s.take_for_release(0, 3 * REACH).is_empty());
     }
 }
 
@@ -1411,6 +1597,7 @@ mod at {
     pub(super) const MADE_BYTES: usize = 3;
     #[cfg(feature = "diagnostics")]
     pub(super) const MADE_US: usize = 4;
+    #[cfg(feature = "diagnostics")]
     pub(super) const OVER_LIVE: usize = 5;
     pub(super) const REFUSED: usize = 6;
     pub(super) const NO_SLOT: usize = 7;
@@ -1447,6 +1634,7 @@ mod at {
     pub(super) const UPLOADED: usize = 48;
     pub(super) const UPLOADED_BYTES: usize = 49;
     pub(super) const REMADE: usize = 50;
+    #[cfg(feature = "diagnostics")]
     pub(super) const OVER_BYTES: usize = 51;
     pub(super) const ENDED: usize = 52;
     pub(super) const ENDED_NO_PIECE: usize = 53;
@@ -1680,16 +1868,16 @@ pub(crate) fn report(frames: f64) {
     let c: [u64; COUNTS] = std::array::from_fn(|i| FRAME[i].swap(0, Relaxed));
     let per = |i: usize| c[i] as f64 / frames;
     let mb = |i: usize| c[i] as f64 / 1e6 / frames;
-    let (live, live_bytes, large, own, resting, waiting) = state().as_ref().map_or((0, 0, 0, 0, 0, 0), |s| {
+    let (live, live_bytes, large, own, resting) = state().as_ref().map_or((0, 0, 0, 0, 0), |s| {
         (
             s.pieces.len(),
             s.pieces.values().map(|p| p.len).sum::<u64>(),
             s.buffers.values().filter(|b| b.free.is_some()).count(),
             s.buffers.values().filter(|b| b.free.is_none()).count(),
             s.resting.len(),
-            s.pending.waiting(),
         )
     });
+    let waiting = PENDING.lock().unwrap_or_else(|e| e.into_inner()).outstanding();
     tracing::debug!(
         "  pieces per frame: made {:.2} placed, {:.2} vertex copies, {:.2} other ({:.2} MB, {:.2} ms on the making \
          threads); vertex copies' fills {:.2} ({:.3} MB), fills with no piece {:.2}; copies sent up {:.2} ({:.2} MB); \

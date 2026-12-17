@@ -284,6 +284,43 @@ pub(crate) fn zeros() -> Option<&'static ID3D12Resource> {
     ZEROS.get()
 }
 
+// VODKA 0.7.7 replaced this module with 4 MiB reuse slabs that clear a
+// range again on the card (`take_pending_zeros`). Moonshine keeps its own
+// (tight placement, the user clears a range used again: [`Made::stale`]);
+// these answer 0.7.7's callers.
+
+/// Copies' bytes placed in the card's heaps, and the heaps' bytes.
+pub(crate) fn stats() -> (u64, u64) {
+    let [live, kept] = bytes();
+    (live, kept)
+}
+
+/// The card's heaps made for copies.
+pub(crate) fn reserved() -> u64 {
+    bytes()[1]
+}
+
+/// No ranges wait for a clear on the card here: their users clear them.
+pub(crate) fn zeros_waiting() -> bool {
+    false
+}
+
+pub(crate) fn take_pending_zeros() -> Vec<(ID3D12Resource, u64)> {
+    Vec::new()
+}
+
+pub(crate) fn zero_source() -> Option<&'static ID3D12Resource> {
+    zeros()
+}
+
+/// Heaps with no copy left go as their last copy does: nothing to sweep.
+pub(crate) fn sweep() {}
+
+pub(crate) fn log_mode() {
+    enabled();
+    tight();
+}
+
 /// What [`buffer`] made.
 pub(crate) struct Made {
     pub(crate) buffer: ID3D12Resource,

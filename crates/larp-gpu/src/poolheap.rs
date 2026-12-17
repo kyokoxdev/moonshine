@@ -213,6 +213,24 @@ pub(crate) fn reset_due() -> bool {
     after != 0 && crate::frame::current() >= after
 }
 
+/// Views a reset could not clear yet (a slot still remade or within its
+/// linger, `crate::descriptor` `unmake_reset_views`): asked again after a
+/// new grace period. Called only after releasing every heap's slot locks.
+pub(crate) fn retry_views(keys: HashSet<u64>) {
+    if keys.is_empty() {
+        return;
+    }
+    let mut g = state();
+    let s = g.get_or_insert_with(State::default);
+    s.reset.add_late(keys.into_iter().collect(), 0, crate::frame::current());
+    RESET_AFTER.store(s.reset.after, Release);
+}
+
+/// VODKA 0.7.7 retires layouts here too, without another placement. This
+/// pool retires them as the next placement is laid out ([`buffer_where`]),
+/// as measured on 4 GB cards: nothing to do on the idle trim.
+pub(crate) fn trim_layouts() {}
+
 /// Under the submission lock after settling. Another reset may have
 /// extended the wait since reset_due, so recheck while taking the keys and
 /// superseded placement cutoff.
