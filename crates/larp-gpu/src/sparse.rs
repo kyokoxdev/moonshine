@@ -214,6 +214,7 @@ impl Idle {
         }
     }
 
+    #[cfg(test)]
     fn is_empty(&self) -> bool {
         self.normal.is_empty() && self.geometry.is_empty()
     }

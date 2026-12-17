@@ -150,6 +150,10 @@ thread_local! {
 
 // Reserve before locking. At most one full shard can be retired per insert.
 // The caller retains the new value even if a concurrent miss won the race.
+fn shard(key: &Key) -> &'static Mutex<Shard> {
+    &shards()[shard_index(key)]
+}
+
 fn insert_and_collect(
     bucket: &Mutex<Shard>,
     key: Key,
@@ -571,10 +575,6 @@ pub(super) mod tests {
         pub(in super::super) static LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
     }
 
-    fn shard(key: &Key) -> &'static Mutex<Shard> {
-        &shards()[shard_index(key)]
-    }
-
     fn compressed(len: usize) -> Vec<u8> {
         let mut output = vec![0; zlib_rs::compress_bound(len)];
         let (stream, code) =
@@ -814,7 +814,7 @@ pub(super) mod tests {
     #[test]
     fn closing_the_only_file_detaches_the_whole_shard() {
         let mut cache = Shard::default();
-        cache.insert(key(1), Arc::new(vec![3; 8]), 8);
+        cache.insert(key(1), Arc::new(vec![3; 8]), 8, &mut Vec::new());
         let active = cache.get(&key(1)).unwrap();
         let mut retired = Vec::new();
         let whole = cache.remove_file(1, &mut retired).unwrap();
@@ -842,7 +842,7 @@ pub(super) mod tests {
             if k == second {
                 bytes.truncate(3);
             }
-            cache.insert(k, Arc::new(bytes), 40);
+            cache.insert(k, Arc::new(bytes), 40, &mut Vec::new());
         }
         let active = cache.get(&key(1)).unwrap();
         cache.get(&key(2)).unwrap();
@@ -855,7 +855,7 @@ pub(super) mod tests {
         assert_eq!(cache.order, [key(2), memory, key(3)]);
         assert!(!cache.data.contains_key(&key(1)));
         assert!(!cache.data.contains_key(&second));
-        cache.insert(key(4), Arc::new(vec![8; 8]), 24);
+        cache.insert(key(4), Arc::new(vec![8; 8]), 24, &mut Vec::new());
         assert_eq!(cache.order, [key(3), key(2), key(4)]);
         assert_eq!(cache.used, 24);
     }

@@ -1742,7 +1742,7 @@ fn rest_round(now: u64) {
         rested += usize::from(p.pso.rest(now, || {
             let again = pending.build();
             forget_described();
-            let pso = again.filter(|again| again.blob == p.blob).and_then(|again| again.pso.take());
+            let pso = again.filter(|again| again.blob == p.blob).and_then(|again| again.into_pso().take());
             if pso.is_some() {
                 p.first_bind.reset();
             } else {

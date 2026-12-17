@@ -5587,8 +5587,8 @@ mod scatter_range_tests {
         assert_eq!(submissions(), (0, 0), "run this test alone");
         // As in Shadow::on_element, place a second buffer one 64 KiB line
         // into the heap so the same bytes start on its 12-byte element grid.
-        let (dst, heap) = host.uav_buffer_in_heap(Pool::FedHeap, 2 * LINE).unwrap();
-        let alias = host.uav_buffer_from(&heap, LINE, LINE).unwrap();
+        let (dst, heap) = host.uav_buffer_in_heap(Pool::FedHeap, 0, 2 * LINE).unwrap();
+        let alias = host.uav_buffer_from(&heap, LINE, LINE, D3D12_RESOURCE_FLAG_NONE).unwrap();
         crate::shadow::note_fed_element_alias();
         let barrier = scatter_alias_barrier(&dst);
         assert_eq!(barrier.Type, D3D12_RESOURCE_BARRIER_TYPE_ALIASING);
@@ -10257,33 +10257,6 @@ impl Host {
                 None
             }
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn slab_test_copy(&self, from: &ID3D12Resource, to: &ID3D12Resource, len: u64) {
-        let _guard = self.submitted.lock().unwrap();
-        assert_eq!(started(), finished(), "run this test alone");
-        let number = STARTED.fetch_add(1, Ordering::AcqRel) + 1;
-        retire((from.clone(), to.clone()));
-        if crate::ownedslab::zeros_waiting() {
-            self.flush_slab_zeros(number, &mut CopyBatch::new());
-        }
-        self.copy_send(number, &[CopyUp { class: CopyClass::Object, from, to, offset: 0, at: 0, len }]);
-        self.signal_copies();
-        let value = self.copy_sent.load(Ordering::Acquire);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            // SAFETY: this queue signalled its own fence after the copy.
-            let done = unsafe { self.copy_fence.GetCompletedValue() };
-            assert_ne!(done, u64::MAX, "device removed");
-            if done >= value {
-                break;
-            }
-            assert!(std::time::Instant::now() < deadline, "copy timed out");
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        FINISHED.store(number, Ordering::Release);
-        bury(number);
     }
 
     fn flush_slab_zeros(&self, number: u64, batch: &mut CopyBatch) {
@@ -15747,7 +15720,7 @@ impl HostList {
         );
         let budget = CardBudget::allocate(
             space,
-            |space| h.uav_buffer_from(space.heap(), space.at(), 256),
+            |space| h.uav_buffer_from(space.heap(), space.at(), 256, D3D12_RESOURCE_FLAG_NONE),
             || {
                 BUDGET_FALLBACKS.fetch_add(1, Ordering::Relaxed);
                 h.uav_buffer(Pool::Bind, 256)

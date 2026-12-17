@@ -5072,7 +5072,7 @@ impl Sent {
 
     /// The handle of the table the list has at root parameter `param`.
     fn table(&self, compute: bool, param: u32) -> Option<u64> {
-        self.had[usize::from(compute)].get(param as usize).filter(|h| h.kind == Arg::Table as u8).map(|h| h.value)
+        self.had[usize::from(compute)].get(param as usize).filter(|h| h.kind == Some(Arg::Table)).map(|h| h.value)
     }
 
     #[inline]
@@ -13133,7 +13133,7 @@ fn promoted_views_are_found_where_the_bind_put_them() {
     assert_eq!(promoted_view(&one, Some(&many), 1, 16), Some((9, 2)));
     assert_eq!(promoted_view(&one, Some(&many), 0, 2), None);
     let mut sent = Sent::default();
-    (sent.at(true, 7).kind, sent.at(true, 7).value) = (Arg::Table as u8, 0x1000);
+    (sent.at(true, 7).kind, sent.at(true, 7).value) = (Some(Arg::Table), 0x1000);
     assert_eq!((sent.table(true, 7), sent.table(true, 6), sent.table(false, 7)), (Some(0x1000), None, None));
 }
 

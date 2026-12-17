@@ -761,9 +761,10 @@ pub fn make(object: usize, vtable: usize, system: usize, len: usize, bind: u16) 
         // The same object made again with no end between: its piece is
         // not the title's any more.
         s.forget(object, system);
+        #[cfg(feature = "diagnostics")]
         let meeting = s.meeting(system, system + len.max(1));
-        let over = !meeting.is_empty();
-        if over {
+        #[cfg(feature = "diagnostics")]
+        if !meeting.is_empty() {
             add(OVER_LIVE, 1);
             let twice: usize = meeting
                 .iter()
@@ -772,7 +773,6 @@ pub fn make(object: usize, vtable: usize, system: usize, len: usize, bind: u16) 
                 .max()
                 .unwrap_or(0);
             add(OVER_BYTES, twice as u64);
-            #[cfg(feature = "diagnostics")]
             for old in &meeting {
                 if let Some(p) = s.pieces.get(old) {
                     made_over(*old, p, s.next_id, object, vtable, system, len, bind);

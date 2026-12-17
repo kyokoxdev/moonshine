@@ -1145,6 +1145,16 @@ pub(crate) fn pool_at(address: usize) -> Option<(u64, (usize, usize))> {
     OWNED.pool_at(address, &POOL_PLACEMENTS)
 }
 
+/// The alias pool's placements so far (`crate::poolheap` lays out the latest).
+pub(crate) fn pool_placements() -> u64 {
+    POOL_PLACEMENTS.load(Relaxed)
+}
+
+/// The alias pool's reservation that holds `address`.
+pub(crate) fn pool_range_of(address: usize) -> Option<(usize, usize)> {
+    pool_at(address).map(|(_, range)| range)
+}
+
 /// All remaining reservations of one placement, including fragments after cuts.
 pub(crate) fn pool_snapshot() -> (u64, Vec<(usize, usize)>) {
     OWNED.pool_snapshot(&POOL_PLACEMENTS)

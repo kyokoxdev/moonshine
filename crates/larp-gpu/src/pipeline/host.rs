@@ -1340,6 +1340,14 @@ pub(crate) struct HostPipeline {
     pub(crate) rtas_params: u64,
 }
 
+impl HostPipeline {
+    /// Its PSO, handed on (`crate::pipeline::rest`: one let go while idle is
+    /// made again from this).
+    pub(super) fn into_pso(self) -> super::rest::Pso {
+        self.built.pso
+    }
+}
+
 impl std::ops::Deref for HostPipeline {
     type Target = BuiltPipeline;
 
@@ -2236,7 +2244,7 @@ impl HostPipeline {
                 first_bind: FirstBind::default(),
                 compute: true,
                 mesh: false,
-                pso: super::rest::Pso::new(pso),
+                pso: crate::pipeline::rest::Pso::new(pso),
                 root,
                 root_unk,
                 stages: bound,
@@ -2309,7 +2317,7 @@ impl HostPipeline {
                 first_bind: FirstBind::default(),
                 compute: false,
                 mesh: true,
-                pso: super::rest::Pso::new(pso),
+                pso: crate::pipeline::rest::Pso::new(pso),
                 root,
                 root_unk,
                 stages: bound,
@@ -2462,7 +2470,7 @@ impl HostPipeline {
             first_bind: FirstBind::default(),
             compute: false,
             mesh: false,
-            pso: super::rest::Pso::new(pso),
+            pso: crate::pipeline::rest::Pso::new(pso),
             root,
             root_unk,
             stages: bound,
@@ -3007,6 +3015,7 @@ mod tests {
             stores,
             stores_by_address: false,
             stores_images: false,
+            ps_vrs_unsafe: true,
             threads: None,
             replaced: false,
             dxil: Default::default(),
