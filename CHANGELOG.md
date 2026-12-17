@@ -2,6 +2,7 @@
 
 ## Unreleased - 4 GB VRAM ports from Jayopur's build
 
+- Untiling textures on the card asks for new 16 MB scratch buffers less often: a frame's outputs go to the fullest scratch buffer they fit in, which leaves a larger free tail for the next mip instead of forcing a new buffer or a CPU fallback. From VODKA [#3680](https://github.com/skuza-oss/vodka/pull/3680) by Blaue Gurke (hodenbaer).
 - Ray tracing off: the title no longer poses characters, trees, ropes and cables a second time for the ray-tracing structures, which are not built, and the light probes' ray gather and copies are not run either. A new `skinning` group in `LARP_RT_OFF_SKIP`, on by default; `LARP_RT_OFF_SKIP=probes,cache` runs the posing again. Found by Dathinel, by way of vix0e0e.
 - Trees cost less memory and card time: where the settings file says `default`, `tree_fix` is 150% (was 200%), `tree_model_distance` 300% (was 400%) and `tree_imposter_distance` 150% (was 200%). The doubled batch distances drew trees of 2,000 m out to 4,000 m, whatever the draw scale. The longer cross-fade stays. Set the old values to get the old look back.
 - Cards under 10 GB: of the pooled R11G11B10 textures, only the kind that water's coloured fringes were traced to keeps memory of its own. The others share again, but only where the console overlaps them completely. `LARP_ALIAS_OWN=26` keeps the whole format apart, as before.
