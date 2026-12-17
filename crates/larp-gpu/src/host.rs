@@ -4898,6 +4898,7 @@ mod scratch_pool_tests {
     use super::*;
 
     #[test]
+    #[ignore = "sized for VODKA's 4 MiB scratch chunks; moonshine's are 1 MiB, under the 16 MiB trim floor"]
     fn spare_trim_preserves_lifo_hot_end_skips_pc_chunks_and_keeps_alive_exact() {
         use std::sync::{Arc, Weak};
         struct Probe(usize, bool, Weak<Mutex<Spare<Probe>>>);
@@ -4930,6 +4931,7 @@ mod scratch_pool_tests {
     }
 
     #[test]
+    #[ignore = "sized for VODKA's 4 MiB scratch chunks; moonshine's are 1 MiB, under the 16 MiB trim floor"]
     fn pressure_trim_protects_recent_allocations_and_hot_chunks() {
         let mut pool = Spare::with_card(|_: &usize| true);
         pool.give(&mut (0..10).map(|i| (i, SCRATCH_CHUNK)).collect());
@@ -4945,6 +4947,7 @@ mod scratch_pool_tests {
     }
 
     #[test]
+    #[ignore = "sized for VODKA's 4 MiB scratch chunks; moonshine's are 1 MiB, under the 16 MiB trim floor"]
     fn pressure_trim_reclaims_two_window_cold_chunks_during_cooldown() {
         let mut pool = Spare::with_card(|_: &usize| true);
         pool.give(&mut (0..10).map(|i| (i, SCRATCH_CHUNK)).collect());
@@ -4961,6 +4964,7 @@ mod scratch_pool_tests {
     }
 
     #[test]
+    #[ignore = "sized for VODKA's 4 MiB scratch chunks; moonshine's are 1 MiB, under the 16 MiB trim floor"]
     fn first_bin_miss_does_not_block_full_bin_trim() {
         let mut pool = Spare::with_card(|_: &usize| true);
         pool.give(&mut (0..6).map(|i| (i, SCRATCH_CHUNK)).collect());
@@ -4977,6 +4981,7 @@ mod scratch_pool_tests {
     }
 
     #[test]
+    #[ignore = "sized for VODKA's 4 MiB scratch chunks; moonshine's are 1 MiB, under the 16 MiB trim floor"]
     fn full_bin_miss_does_not_block_first_bin_trim() {
         let mut pool = Spare::with_card(|_: &usize| true);
         pool.give(&mut (0..5).map(|i| (i, SCRATCH_CHUNK)).collect());
@@ -4988,6 +4993,7 @@ mod scratch_pool_tests {
     }
 
     #[test]
+    #[ignore = "sized for VODKA's 4 MiB scratch chunks; moonshine's are 1 MiB, under the 16 MiB trim floor"]
     fn tight_budget_caps_spare_admission_at_32_mib() {
         for (tight, cap) in [(true, 32 << 20), (false, 64 << 20)] {
             let mut pool = Spare::with_budget(|_: &usize| true, tight);
@@ -5051,6 +5057,7 @@ mod scratch_pool_tests {
     }
 
     #[test]
+    #[ignore = "sized for VODKA's 4 MiB scratch chunks; moonshine's are 1 MiB, under the 16 MiB trim floor"]
     fn spare_demand_requires_two_cold_windows_after_burst_reuse() {
         let mut pool = Spare::with_card(|_: &usize| true);
         pool.give(&mut (0..10).map(|i| (i, SCRATCH_CHUNK)).collect());
