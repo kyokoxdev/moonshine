@@ -98,7 +98,8 @@ export interface LinuxOptions {
 }
 
 export interface PlatformFacts {
-  updateMode: 'automatic' | 'manual'
+  // notify: moonshine reads VODKA's releases and says when one is out, but never installs it.
+  updateMode: 'automatic' | 'manual' | 'notify'
   archive: string
   profile: boolean
   agility: boolean

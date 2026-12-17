@@ -30,6 +30,18 @@ pub(crate) fn authorize_update() -> Reply<()> {
         Err("Use the manual Linux release archive".into())
     }
 }
+/// moonshine reads VODKA's releases to say when one is out, but never
+/// downloads or installs it over itself. Set to true to bring back VODKA's
+/// self-updater, including Other versions (roll back).
+pub(crate) const INSTALL_UPSTREAM: bool = false;
+pub(crate) fn authorize_install() -> Reply<()> {
+    authorize_update()?;
+    if INSTALL_UPSTREAM {
+        Ok(())
+    } else {
+        Err("moonshine only tells you about VODKA releases. Open releases to read about them.".into())
+    }
+}
 pub(crate) fn runtime_allowed(id: &str) -> bool {
     cfg!(windows) || id != "agility"
 }
@@ -61,7 +73,7 @@ pub(crate) struct Capabilities {
 pub(crate) fn capabilities(base: &Path, c: &Config) -> Capabilities {
     let root = c.paths.larp_exe.parent().map(Path::to_owned);
     let facts = Capabilities {
-        update_mode: "automatic",
+        update_mode: if INSTALL_UPSTREAM { "automatic" } else { "notify" },
         archive: "vodka-win64.zip",
         profile: true,
         agility: true,

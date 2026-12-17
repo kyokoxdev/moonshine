@@ -12,6 +12,13 @@ import { invoke } from '@tauri-apps/api/core'
 
 const laterKey = 'vodka.updateLater'
 
+// Only the automatic mode downloads and installs a release. moonshine runs in
+// notify mode: it checks VODKA's releases and links to them, nothing more.
+function installsUpdates(): boolean {
+  const mode = state.boot?.platform?.updateMode
+  return mode !== 'manual' && mode !== 'notify'
+}
+
 function dismissUpdate(): void {
   const version = state.updateInfo?.latestVersion
   if (!version) return
@@ -38,7 +45,10 @@ function updateMenu(): string {
       <p>${tx('Installed v{0}', state.boot.appVersion)}</p>
       ${state.boot.platform?.updateMode === 'manual' ? `
       <p>${tx('Download {0} and extract it into a new folder.', state.boot.platform.archive)}</p>
-      <button type="button" data-action="open-link" data-link="releases">${icons.download}${tx('Open releases')}</button>` : `
+      <button type="button" data-action="open-link" data-link="releases">${icons.download}${tx('Open releases')}</button>` : state.boot.platform?.updateMode === 'notify' ? `
+      <button type="button" data-action="check-update" id="menu-check">${icons.refresh}${tx('Check for updates')}</button>
+      <button type="button" data-action="open-link" data-link="releases">${icons.download}${tx('Open releases')}</button>
+      <p role="status" id="update-result" hidden></p>` : `
       <button type="button" data-action="review-update" id="menu-update" hidden></button>
       <button type="button" data-action="check-update" id="menu-check">${icons.refresh}${tx('Check for updates')}</button>
       <button type="button" data-action="previous-versions" id="menu-versions">${icons.revert}${tx('Other versions')}</button>
@@ -50,6 +60,7 @@ function drawUpdateUi(): void {
   const close = document.querySelector<HTMLButtonElement>('[data-action="win-close"]')
   if (close) close.disabled = updateLocksClose()
   const info = state.updateInfo
+  const notify = state.boot.platform?.updateMode === 'notify'
   const available = state.boot.platform?.updateMode !== 'manual' && info?.updateAvailable ? info : null
   const version = state.boot.appVersion
   const rail = el<HTMLButtonElement>('rail-update-btn')
@@ -57,10 +68,10 @@ function drawUpdateUi(): void {
     rail.disabled = state.updateInstalling
     rail.classList.toggle('has-update', !!available)
     const label = state.updateInstalling ? t('Updating…') : state.updateChecking ? t('Checking…')
-      : available ? t('Update v{0}', available.latestVersion) : t('Updates')
+      : available && !notify ? t('Update v{0}', available.latestVersion) : t('Updates')
     rail.innerHTML = `<bdi dir="ltr" class="rail-update-ver">v${esc(version)}</bdi><span class="rail-update-label">${esc(label)}</span>
       ${available ? `<span class="compact-update">${icons.download}<bdi dir="ltr">v${esc(available.latestVersion)}</bdi></span>` : ''}`
-    rail.title = `VODKA v${version} · ${available ? t('Update v{0}', available.latestVersion) : label}`
+    rail.title = `v${version} · ${available ? (notify ? t('VODKA {0} is available', available.latestVersion) : t('Update v{0}', available.latestVersion)) : label}`
     rail.setAttribute('aria-label', rail.title)
   }
   const review = el<HTMLButtonElement>('menu-update')
@@ -94,11 +105,14 @@ function drawUpdateUi(): void {
         </div>
         <div class="update-banner-actions">
           <button type="button" class="btn sm ghost" data-action="dismiss-update">${tx('Later')}</button>
-          <button type="button" class="btn sm primary" data-action="review-update">${tx('Update')}</button>
+          ${notify
+            ? `<button type="button" class="btn sm primary" data-action="open-link" data-link="releases">${tx('Open releases')}</button>`
+            : `<button type="button" class="btn sm primary" data-action="review-update">${tx('Update')}</button>`}
         </div>
       </div>`
   }
-  banner.querySelector<HTMLButtonElement>('[data-action="review-update"]')!.disabled = updateBusy() || state.updateChecking
+  const bannerReview = banner.querySelector<HTMLButtonElement>('[data-action="review-update"]')
+  if (bannerReview) bannerReview.disabled = updateBusy() || state.updateChecking
 }
 
 function drawInstallProgress(banner: HTMLElement): void {
@@ -161,7 +175,7 @@ function guardRepeat(event: KeyboardEvent): void {
 }
 
 function showUpdate(): void {
-  if (state.boot?.platform?.updateMode === 'manual') return
+  if (!installsUpdates()) return
   const info = state.updateInfo
   if (!info?.updateAvailable || state.updateChecking || updateBusy() || document.querySelector('dialog.version-picker')) return
   const dialog = document.createElement('dialog')
@@ -215,7 +229,7 @@ function updateLocksClose(): boolean {
 // Fetch only on request. Keep the selected tag local to this dialog, separate
 // from the latest-version banner and any in-flight startup update check.
 async function showPreviousVersions(): Promise<void> {
-  if (state.boot?.platform?.updateMode === 'manual') return
+  if (!installsUpdates()) return
   if (updateBusy() || document.querySelector('dialog.version-picker')) return
   const dialog = document.createElement('dialog')
   dialog.className = 'version-picker'
@@ -279,7 +293,7 @@ async function showPreviousVersions(): Promise<void> {
 }
 
 async function installUpdate(version?: string): Promise<void> {
-  if (state.boot?.platform?.updateMode === 'manual') return
+  if (!installsUpdates()) return
   if (state.updateInstalling) return
   if (state.modsBusy || state.setupBusy) {
     setNotice(t('Wait for the current task to finish before updating.'), true)

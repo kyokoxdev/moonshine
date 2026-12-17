@@ -472,7 +472,7 @@ async fn check_update() -> Reply<updater::UpdateInfo> {
 
 #[tauri::command]
 async fn previous_releases() -> Reply<Vec<updater::UpdateInfo>> {
-    platform::authorize_update()?;
+    platform::authorize_install()?;
     async_runtime::spawn_blocking(|| reply(updater::previous_releases()))
         .await
         .map_err(|error| error.to_string())?
@@ -485,7 +485,7 @@ async fn install_update(
     larp_exe: PathBuf,
     version: Option<String>,
 ) -> Reply<updater::UpdateInfo> {
-    platform::authorize_update()?;
+    platform::authorize_install()?;
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         reply(freeze_for_update(&state, || {
@@ -494,6 +494,12 @@ async fn install_update(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[test]
+fn vodka_releases_are_announced_but_never_installed() {
+    assert!(!platform::INSTALL_UPSTREAM);
+    assert!(platform::authorize_install().is_err());
 }
 
 /// Community links the launcher may open. Only these fixed URLs are accepted.

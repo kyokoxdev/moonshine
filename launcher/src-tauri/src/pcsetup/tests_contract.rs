@@ -110,6 +110,7 @@ fn only_system_fix_ids_are_authorized_and_only_two_require_a_runner() {
     for name in [
         crate::config::GAME_EXE,
         "vodka-launcher.exe",
+        "moonshine.exe",
         "larp-launcher.exe",
         "custom.dll",
         "missing.exe",
