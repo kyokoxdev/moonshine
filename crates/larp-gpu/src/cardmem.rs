@@ -806,7 +806,7 @@ pub(crate) fn may_place(bytes: u64) -> bool {
     let mut look = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     refresh_look(&mut look);
     let Some(f) = look.figures else { return true };
-    if bytes > placement_room_since(f, look.placed, upscaler_on(), look.shared_tight) {
+    if bytes > placement_room_since(f, look.placed, placing_upscaler_on(), look.shared_tight) {
         return false;
     }
     look.placed += bytes;
@@ -849,6 +849,20 @@ fn upscaler_on() -> bool {
     crate::rr::ready() || crate::dlssfg::generated_each() > 0
 }
 
+/// [`upscaler_on`] for placing copies ([`may_place`]): frame generation
+/// counts from when it is asked for, not from its first generated frame,
+/// so the copies a load makes leave it its room before it makes its own
+/// targets (VODKA #3351, lixonik). The stranded-memory check
+/// ([`compaction_threshold`]) keeps [`upscaler_on`].
+/// `LARP_FG_ROOM_AT_LOAD=0`: from its first generated frame, as before.
+fn placing_upscaler_on() -> bool {
+    static EARLY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*EARLY.get_or_init(|| crate::enabled_by_default("LARP_FG_ROOM_AT_LOAD")) {
+        return upscaler_on();
+    }
+    crate::rr::ready() || crate::dlssfg::running_or_wanted() > 0
+}
+
 /// Start checking for stranded texture memory once sampled use passes the
 /// copy placement cap, or sooner if the card is within 256 MiB of its target.
 /// A copy can still spill earlier because [`may_place`] also counts the
@@ -864,7 +878,7 @@ pub(crate) fn compaction_threshold_for(f: Figures, upscaler: bool) -> u64 {
 fn placement_room() -> u64 {
     let mut look = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     refresh_look(&mut look);
-    look.figures.map_or(0, |f| placement_room_since(f, look.placed, upscaler_on(), look.shared_tight))
+    look.figures.map_or(0, |f| placement_room_since(f, look.placed, placing_upscaler_on(), look.shared_tight))
 }
 
 /// Whether the host copies of the title's alias pool share memory as the
