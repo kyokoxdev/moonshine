@@ -4,7 +4,8 @@
 //! frame generation doubles the judder. While frame generation runs, this
 //! lowers the pacing clock to the fastest step the title can hold (a cap,
 //! never above what the title or the live setting asked) and raises it again
-//! once the title has had headroom for a while.
+//! once the title has had headroom for a while, or at once when it has room
+//! for the asked rate itself (a menu).
 //!
 //! `LARP_FG_AUTO_CAP`: `0`/`off` never, `1`/`always` also without frame
 //! generation, anything else (the default) only while frames are generated.
@@ -276,6 +277,21 @@ impl Pacer {
         }
 
         let held = self.level?;
+        // Every frame since the last check fits the asked rate itself (a
+        // menu, the map): lift the cap at once, not a step per hold after
+        // the backoff, which kept menus at 15 for up to two minutes.
+        let recent = self.len.min(CHECK_EVERY as usize);
+        let roomy = (1..=recent)
+            .map(|back| self.busy_us[(self.next + WINDOW - back) % WINDOW])
+            .max()
+            .is_some_and(|us| Duration::from_micros(u64::from(us)) <= scaled(asked, RAISE_FIT));
+        if roomy {
+            self.fits_since = None;
+            self.last_raise = Some(now);
+            self.level = None;
+            self.clear_samples();
+            return Some(None);
+        }
         let faster = held.checked_sub(1).filter(|&l| Self::eligible(l, asked));
         let faster_interval = faster.map_or(asked, |l| step_interval(STEPS[l]));
         if busy > scaled(faster_interval, RAISE_FIT) {
@@ -416,13 +432,45 @@ mod tests {
             title(&mut p, &mut t, SIXTY, 64, Duration::from_micros(20_800)),
             [Some(45)]
         );
-        // The title now needs 12 ms. Not before the backoff (10 s, 450 frames at 45).
-        let work = Duration::from_millis(12);
+        // The title now needs 15 ms: room for 50, not 60. Not before the
+        // backoff (10 s, 450 frames at 45).
+        let work = Duration::from_millis(15);
         assert!(title(&mut p, &mut t, SIXTY, 400, work).is_empty());
         assert_eq!(title(&mut p, &mut t, SIXTY, 100, work), [Some(50)]);
-        assert_eq!(title(&mut p, &mut t, SIXTY, 400, work), [None]);
+        assert!(title(&mut p, &mut t, SIXTY, 400, work).is_empty());
+        // 12 ms fits the asked 60 itself: lifted at the next check.
+        let work = Duration::from_millis(12);
+        assert_eq!(title(&mut p, &mut t, SIXTY, 40, work), [None]);
         assert_eq!(p.interval(SIXTY), SIXTY);
         assert!(title(&mut p, &mut t, SIXTY, 600, work).is_empty());
+    }
+
+    #[test]
+    fn a_cheap_menu_lifts_the_cap_at_once() {
+        let mut p = Pacer::new();
+        let mut t = Instant::now();
+        let thirty = step_interval(30);
+        // Gameplay at 15 to 18 under a 30 ask, flapping to the longest backoff.
+        assert_eq!(title(&mut p, &mut t, thirty, 64, Duration::from_millis(60)), [Some(15)]);
+        p.backoff = BACKOFF_MAX;
+        p.raise_after = Some(t + BACKOFF_MAX);
+        // A menu needs 5 ms: lifted within a few seconds, not after 120.
+        let changes = title(&mut p, &mut t, thirty, 64, Duration::from_millis(5));
+        assert_eq!(changes, [None]);
+        assert_eq!(p.interval(thirty), thirty);
+        // Back in the world, the cap returns.
+        assert_eq!(title(&mut p, &mut t, thirty, 64, Duration::from_millis(60)), [Some(15)]);
+    }
+
+    #[test]
+    fn gameplay_that_only_fits_a_faster_step_still_waits() {
+        let mut p = Pacer::new();
+        let mut t = Instant::now();
+        let thirty = step_interval(30);
+        title(&mut p, &mut t, thirty, 64, Duration::from_millis(60));
+        p.raise_after = Some(t + BACKOFF_MAX);
+        // 45 ms fits 18 (55.6 ms) but not 30: no lift inside the backoff.
+        assert!(title(&mut p, &mut t, thirty, 600, Duration::from_millis(45)).is_empty());
     }
 
     #[test]
@@ -431,7 +479,7 @@ mod tests {
         let mut t = Instant::now();
         title(&mut p, &mut t, SIXTY, 64, Duration::from_micros(20_800));
         assert_eq!(
-            title(&mut p, &mut t, SIXTY, 500, Duration::from_millis(12)),
+            title(&mut p, &mut t, SIXTY, 500, Duration::from_millis(15)),
             [Some(50)]
         );
         // Late again right after the raise.

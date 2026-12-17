@@ -320,9 +320,9 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'rtOffSkip',
     label: 'Ray Tracing Off: Skipped Work',
-    description: 'With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections.',
+    description: 'With Ray Tracing off, which leftover ray work is not run (LARP_RT_OFF_SKIP). Default skips probes and cache. Skipping screen probes or reflections saves GPU time but may leave stale light or reflections. Nothing skipped is slower and lights glass, haze and lamps indoors as if under the sky.',
     control: 'select',
-    choices: [['default', 'Default (probes, cache)'], ['probes,cache,distant', '+ distant shadows'], ['probes,cache,distant,screen', '+ distant shadows, screen probes'], ['probes,cache,distant,screen,reflect', '+ distant shadows, screen probes, reflections'], ['0', 'Run everything']],
+    choices: [['default', 'Default (probes, cache)'], ['probes,cache,distant', '+ distant shadows'], ['probes,cache,distant,screen', '+ distant shadows, screen probes'], ['probes,cache,distant,screen,reflect', '+ distant shadows, screen probes, reflections'], ['0', 'Nothing skipped (testing only)']],
   },
   {
     key: 'rt',
