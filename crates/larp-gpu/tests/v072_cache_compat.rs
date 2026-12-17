@@ -225,7 +225,8 @@ fn replacement_inputs() {
             section(build, "fn compile(", "fn stage_replacements(").to_owned(),
             section(build, "fn replacements()", "compile_pending(jobs,").to_owned(),
         ]),
-        "1f5e350748cba1ca9cd91de26ddfc39484083336f60a8a3be0486903f4031b25",
+        // Includes the local shadow sampling and filter changes pinned below.
+        "f10aa54c25619f77eecf81951f5ddc7b117795768e9dea33c9c6d06d3b4322b7",
     );
 }
 
@@ -296,6 +297,36 @@ fn shipped_replacements() {
         ),
         Some("8b5727a4db0e9b16fe21ac8071394ebedeb535be5e9c587fd88509c0c946bfd8")
     );
+    // Keep the release list intact. Pin the five local ray programs and the
+    // byte-atlas filter explicitly. Every other shipped file must still match.
+    for (file, digest) in [
+        (
+            "002e93a6cc2aa355.compute.dxil",
+            "e56822367c4760f938fa10965338a00dc289f3bd31d0870b2b42556846a240fb",
+        ),
+        (
+            "07c93bfb77fecebb.compute.dxil",
+            "062245db36430ec5c0ea121ac2ee783eba6bc443825ade960d6150b78f627850",
+        ),
+        (
+            "0e64f14fae060d04.compute.dxil",
+            "7b4f4708a0051d1018f3f907a7b8574fc35fe23566f7f819f48547f5bda802f6",
+        ),
+        (
+            "96ccb14ef981fd85.compute.dxil",
+            "6276297d00e788345427819c07214b5f61f7280fc13b8755f2703c47b2238072",
+        ),
+        (
+            "b1eb5db361c10621.compute.dxil",
+            "199b00dae8c035cf441b7e0298254583017ac10e9a09542a0793299a766b2197",
+        ),
+        (
+            "dbdbf36298727135.compute.dxil",
+            "ddc2a858c9e4f61c0c72d6d7cda88adf15b166469bc937fe584bb8a1e18e9c93",
+        ),
+    ] {
+        *expected.get_mut(file).unwrap() = digest;
+    }
     assert_eq!(expected.len(), 183);
     let mut names = Vec::new();
     for path in files(&dir) {

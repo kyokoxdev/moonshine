@@ -31,9 +31,9 @@ pub(crate) const SHADOW_OD: &str = "nvidia-od/191ecaed66eea3b1.compute.dxil";
 // One digest over the sorted release manifest (name, NUL, binary SHA-256),
 // including the guarded variant. Regenerate with bundled_shader_fingerprint
 // when shipping changed replacements. Launcher-only builds never read
-// Cargo's DXC outputs. This branch's pack: upstream v0.7.3's
-// (0fa6e8f7...) with the RT-off changes to b8f3f7979d6bbc50 and
-// eae3498e6553afa8.
+// Cargo's DXC outputs. This branch's pack: upstream v0.7.7's with the
+// RT-off changes to b8f3f7979d6bbc50 and eae3498e6553afa8, the bounced
+// light change (VODKA #3801) and the local shadow changes (VODKA #3863).
 const SHADER_PACK_SHA256: &str = "802147e4928c888969b27ed54decc35c6642eaba6ead40f7e90bd1b4e9c9f95e";
 
 fn shader_fingerprint(dir: &Path, names: &[&str]) -> Result<String> {
