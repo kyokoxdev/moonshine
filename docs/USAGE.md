@@ -218,6 +218,7 @@ Optional environment variables for troubleshooting are listed below. Restart the
 | `LARP_THIN_PRIORITY=normal` | Restore the previous translator thread priority and Windows power policy. |
 | `LARP_BG_ECORES=0` | Disable background efficiency-core placement on hybrid CPUs. |
 | `LARP_FG_AUTO_CAP=0` | Turn off the automatic frame cap that holds a steady base rate while frame generation runs. `1` uses it without frame generation too. |
+| `LARP_AMBIENT_LAMPS=1`, `LARP_AMBIENT_LAMPS_INSIDE=0.5` | Ray tracing off: the share of the room's typical light that lamps and lit screens take, outdoors and indoors. `LARP_AMBIENT_LAMPS=0` turns it off (lit screens then read darkness, the phone's screen goes black in daylight). |
 | `LARP_HEAP_PASS_HELPERS=0` | Large bursts of buffer views are remade on the recording thread alone, as before. A number sets how many helper threads make them (default half the logical processors, 2 to 6, at most 16). |
 | `LARP_SPARSE_HOT_GEOMETRY=0` | Idle streamed geometry keeps its card memory for two seconds at the highest memory pressure too, as before. |
 | `LARP_ELASTIC_LOWER_REFUSED=0` | Past the memory target, a raised texture streaming budget comes down only once the title stops asking for more, as before. |
