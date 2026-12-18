@@ -148,7 +148,7 @@ impl LaunchOptions {
         Self {
             mfg_unlocker: defaults.mfg_unlocker,
             ultimate_edition: defaults.ultimate_edition,
-            vice_city_pack: defaults.vice_city_pack,
+            bonus_pack: defaults.bonus_pack,
             game_language: defaults.game_language,
             disable_native_mods: defaults.disable_native_mods,
             auto_minimize: defaults.auto_minimize,
@@ -164,7 +164,7 @@ impl LaunchOptions {
         Self {
             mfg_unlocker: local.mfg_unlocker.clone(),
             ultimate_edition: local.ultimate_edition,
-            vice_city_pack: local.vice_city_pack,
+            bonus_pack: local.bonus_pack,
             game_language: local.game_language.clone(),
             disable_native_mods: local.disable_native_mods,
             auto_minimize: local.auto_minimize,
