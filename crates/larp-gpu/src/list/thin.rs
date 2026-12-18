@@ -4328,6 +4328,8 @@ mod elision_tests {
             Plain::WRITE64 as u64, Plain::WAIT_VALUE as u64, Plain::WAIT_VALUE64 as u64,
             Plain::SYNC_CACHE as u64, Plain::SYNC_WAIT as u64, UPLOAD, BARRIER, BARRIER_GROUPS,
             TARGETS, CLEAR_RTV, CLEAR_DSV, COPY_TEXTURE, TABLE, after(19), after(20), after(21), 0xffff,
+            // moonshine's `LARP_VRS` (`crate::vrs`): kept whole.
+            Plain::SHADING_RATE as u64,
         ];
         if cfg!(feature = "diagnostics") {
             work.extend([
