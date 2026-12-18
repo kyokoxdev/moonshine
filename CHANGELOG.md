@@ -2,6 +2,7 @@
 
 ## Unreleased - 4 GB VRAM ports from Jayopur's build
 
+- The title's frame-stall watchdog breakpoint (an `int3` the title itself jumps past) is stepped over as a debugger would. It ended the game with 0x80000003 on 6 and 8 GB cards that stall while streaming is refused. From TrustNo1 by way of AURA (nogueiraaaabb).
 - Without DLSS frame generation, Reflex's low latency mode (on, not boost) is let go while the frame rate is under about 36 and taken again over about 45. At 15-20 frames a second its sleep left no frame waiting, so every slower tick was a late present. `LARP_REFLEX_SLOW=keep` keeps it. After AURA (nogueiraaaabb).
 - Pipelines drawn in earlier runs keep preloading while the PC has commit room and at least 1 GiB physically free. Before, they paused whenever free physical memory fell under 2 GiB, which a 16 GB PC with the game open often is, and then every one the title drew was made in play, each a stop of the picture. After AURA (nogueiraaaabb).
 - Bars, clubs and other rooms no longer wash out to white with ray tracing off. The screen probes' rays that leave the screen find nothing to hit, and the title gives each of them the sky's light, indoors too; frame after frame the room filled up with it, with or without the stand-in. Each such ray is now held to twice the room's typical light (`LARP_AMBIENT_PROBE_MISS`, `0` for the title's own). The lamp change below did not stop this. Skipping the screen probes' traces (`LARP_RT_OFF_SKIP=screen`, which now lists all ten programs) stops it too, but the lighting flashes, so it is not the default.
