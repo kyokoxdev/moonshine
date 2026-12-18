@@ -219,7 +219,6 @@ Optional environment variables for troubleshooting are listed below. Restart the
 | `LARP_BG_ECORES=0` | Disable background efficiency-core placement on hybrid CPUs. |
 | `LARP_FG_AUTO_CAP=0` | Turn off the automatic frame cap that holds a steady base rate while frame generation runs. `1` uses it without frame generation too. |
 | `LARP_HEAP_PASS_HELPERS=0` | Large bursts of buffer views are remade on the recording thread alone, as before. A number sets how many helper threads make them (default half the logical processors, 2 to 6, at most 16). |
-| `LARP_SPARSE_HOT_GEOMETRY=0` | Idle streamed geometry keeps its card memory for two seconds at the highest memory pressure too, as before. |
 | `LARP_ELASTIC_LOWER_REFUSED=0` | Past the memory target, a raised texture streaming budget comes down only once the title stops asking for more, as before. |
 | `LARP_FG_ROOM_AT_LOAD=0` | Frame generation's card memory is kept free of copies only from its first generated frame, as before, not from when it is asked for. |
 | `LARP_FRAMES_AHEAD=1` | How many frames the title may build ahead of the one the card is still drawing (default 1; 2 or 3 allow more; `0` turns the limit off). A shallower queue sends frames to the screen more evenly, which frame generation needs. |

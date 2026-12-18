@@ -635,3 +635,40 @@ mod tests {
         assert_eq!(unsafe { again.buffer.GetGPUVirtualAddress() }, at);
     }
 }
+
+// VODKA 0.7.7 reworked these slabs (size bins, reuse with a GPU zero-fill
+// queue, budget gates). Moonshine keeps its own: tight placement on 256
+// bytes and clearing a reused range before publication. These stand in for
+// the calls the rest of 0.7.7 makes.
+
+/// Copies placed and bytes the card's heaps hold (`crate::cardmem`).
+pub(crate) fn stats() -> (u64, u64) {
+    let [live, kept] = bytes();
+    (live, kept)
+}
+
+/// Bytes the card's heaps hold, made or still being made (`crate::cardmem`).
+/// Heaps here are counted once made, so this is [`stats`]'s.
+pub(crate) fn reserved() -> u64 {
+    stats().1
+}
+
+/// Reused ranges are cleared by the copy's own first submission here, never
+/// through the 0.7.7 zero queue.
+pub(crate) fn zeros_waiting() -> bool {
+    false
+}
+
+pub(crate) fn take_pending_zeros() -> Vec<(ID3D12Resource, u64)> {
+    Vec::new()
+}
+
+pub(crate) fn zero_source() -> Option<&'static ID3D12Resource> {
+    zeros()
+}
+
+/// Heaps are given back as their copies go.
+pub(crate) fn sweep() {}
+
+/// Called before the device exists: [`tight`] says its own once it does.
+pub(crate) fn log_mode() {}

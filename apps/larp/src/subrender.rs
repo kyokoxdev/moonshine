@@ -261,6 +261,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn split_opt_ins_are_explicit_and_independent() {
+        for v in ["1", " TrUe ", "on", "\tYES\n"] {
+            assert!(parse_split_opt_in(Some(v)));
+        }
+        for v in ["", "  ", "0", "off", "false", "no", "2", "y", "enabled", "true!"] {
+            assert!(!parse_split_opt_in(Some(v)));
+        }
+        for lighting in [None, Some("1")] {
+            for p11 in [None, Some("yes")] {
+                assert_eq!([lighting, p11].map(parse_split_opt_in), [lighting.is_some(), p11.is_some()]);
+            }
+        }
+        assert!(lighting_split_enabled() && p11_split_enabled());
+    }
+
+    #[test]
     fn clearing_reused_record_preserves_cached_cells() {
         let entry = 0x1234_5680;
         let cells: [&AtomicU64; 6] = std::array::from_fn(|n| {
@@ -2636,17 +2652,16 @@ fn lighting_boost_enabled() -> bool {
     })
 }
 
-/// Opt-in parse for the split-recording switches: on only for an explicit
-/// `1`/`true`/`on`/`yes`. Off by default since the v0.7.4 splits draw
-/// full-frame colour stripes in lit areas (#2676, #2704, #2747).
-fn parse_split_opt_in(val: Option<&str>) -> bool {
-    matches!(
-        val.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
-        Some("1" | "true" | "on" | "yes")
-    )
+// Mirror mitigation from @HombaGay420 #2751. Related investigations by
+// @iPixzl #3186, @uttogg #3051 and @lixonik #2784. Cause still unconfirmed.
+fn parse_split_opt_in(value: Option<&str>) -> bool {
+    value.is_some_and(|v| ["1", "true", "on", "yes"].iter().any(|s| v.trim().eq_ignore_ascii_case(s)))
 }
 
 fn lighting_split_enabled() -> bool {
+    if cfg!(test) {
+        return true;
+    }
     static ON: OnceLock<bool> = OnceLock::new();
     // Unit tests drive the split code paths directly.
     if cfg!(test) {
@@ -2690,6 +2705,9 @@ fn rt_phase_boost_enabled() -> bool {
 }
 
 fn p11_split_enabled() -> bool {
+    if cfg!(test) {
+        return true;
+    }
     static ON: OnceLock<bool> = OnceLock::new();
     // Unit tests drive the split code paths directly.
     if cfg!(test) {
