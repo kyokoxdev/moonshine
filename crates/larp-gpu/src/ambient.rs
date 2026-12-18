@@ -1170,7 +1170,13 @@ StructuredBuffer<float4> lux : register(t1);
 void light_lamps(uint id : SV_DispatchThreadID) {
     if (id >= width) return;
     float share = lerp(constant, level, saturate(cells[TYPICAL].z * 20.0));
-    float3 around = typical() * inside_scale() * share * lux[0].x * lux[0].w * 3.5449077;
+#ifdef LAMPS_FLIP
+    // `LARP_AMBIENT_LAMPS_SCALE=flip`: the scales the other way round.
+    float to_lamps = lux[0].y * lux[0].z;
+#else
+    float to_lamps = lux[0].x * lux[0].w;
+#endif
+    float3 around = typical() * inside_scale() * share * to_lamps * 3.5449077;
     uint3 half_floats = f32tof16(all(isfinite(around)) ? clamp(around, 0.0, 65504.0) : 0.0);
     Lamp lamp = (Lamp)0;
     lamp.word[0] = half_floats.x | half_floats.y << 16;
@@ -1407,7 +1413,8 @@ fn build(
     entry: windows::core::PCSTR,
 ) -> windows::core::Result<ID3D12PipelineState> {
     let still = if noise() { "" } else { "#define STILL\n" };
-    let code = crate::host::compile(&format!("#define {part}\n{still}{SOURCE}"), entry, s!("cs_5_1"))?;
+    let flip = if part == "LAMPS" && lamps_flip() { "#define LAMPS_FLIP\n" } else { "" };
+    let code = crate::host::compile(&format!("#define {part}\n{still}{flip}{SOURCE}"), entry, s!("cs_5_1"))?;
     // SAFETY: the root signature is inside the shader; plain creations.
     unsafe {
         if root.is_none() {
@@ -1612,6 +1619,25 @@ pub(crate) fn note_lux(range: Option<(u64, u64)>) {
 fn lamps_share() -> (f32, f32) {
     static SET: OnceLock<(f32, f32)> = OnceLock::new();
     *SET.get_or_init(|| parse_lamps(&var("LARP_AMBIENT_LAMPS", "1"), &var("LARP_AMBIENT_LAMPS_INSIDE", "0.5")))
+}
+
+/// `LARP_AMBIENT_LAMPS_SCALE=flip`: a test of how the room's light is put in
+/// the lamps' scale. The cells hold light by the frame's first scale and the
+/// lamps by its third (both follow the exposure); the pass multiplies by the
+/// first and divides by the third. If the title multiplies light by its
+/// scales instead of dividing, that is the wrong way round, and lamps and
+/// lit screens get the square of the ratio too much where the exposure is
+/// high, as in a dark room. `flip` divides by the first and multiplies by
+/// the third. Unset: as before.
+fn lamps_flip() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = var("LARP_AMBIENT_LAMPS_SCALE", "").trim().eq_ignore_ascii_case("flip");
+        if on {
+            tracing::info!("stand-in: lamps take the room's light by the flipped scales (LARP_AMBIENT_LAMPS_SCALE=flip)");
+        }
+        on
+    })
 }
 
 fn parse_lamps(outside: &str, inside: &str) -> (f32, f32) {
