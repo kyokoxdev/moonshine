@@ -1,0 +1,8 @@
+# Replacement shader sidecars ship byte for byte as in the v0.7.2 release.
+# Keep Windows checkouts from turning their line endings into CRLF.
+shaders/replace/*.views -text
+shaders/replace/*.interface -text
+shaders/replace/*.cbvs -text
+shaders/replace/*.srvs -text
+shaders/replace/*.tsrvs -text
+shaders/replace/*.tuavs -text
