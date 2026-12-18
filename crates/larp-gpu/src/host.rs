@@ -18722,13 +18722,6 @@ impl Host {
         Some([own.Budget, own.CurrentUsage, shared.Budget, shared.CurrentUsage])
     }
 
-    /// Whether the host adapter is an AMD one (VendorId 0x1002): the alias
-    /// pool's tiled copies are measured on other cards so far
-    /// (larpcity/larp#5693).
-    pub(crate) fn is_amd(&self) -> bool {
-        larp_shader::emit::host_is_amd()
-    }
-
     /// Whether the host card shares the PC's memory (UMA), asked once;
     /// `None` where the device does not say.
     pub(crate) fn integrated(&self) -> Option<bool> {

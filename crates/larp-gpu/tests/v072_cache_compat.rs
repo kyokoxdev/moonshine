@@ -103,7 +103,7 @@ fn translation_inputs() {
     pin(
         "translator",
         larp_shader::sources().iter().copied().chain([SHADER]),
-        "5106b71bc397a16c968c6a0e3369288e9eba9b8b6da057413b08baf717a720b5",
+        "9612138f7a29a016cd3b884861a49fb83c9cef3ce8c5f66022db10c654574b21",
     );
     // Per-program rules are deliberately excluded from sources().
     let src = repo().join("crates/larp-shader/src/emit");
@@ -302,7 +302,7 @@ fn shipped_replacements() {
     for (file, digest) in [
         (
             "002e93a6cc2aa355.compute.dxil",
-            "e56822367c4760f938fa10965338a00dc289f3bd31d0870b2b42556846a240fb",
+            "78d6c5ef60954b0eca24cdfcf7bb2907093ca17fa64628ae3da21766a2c2d110",
         ),
         (
             "07c93bfb77fecebb.compute.dxil",
