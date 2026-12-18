@@ -405,6 +405,11 @@ pub fn stand_in_for(profile: TranslationProfile) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Whether the title runs under Wine, for crates outside this one.
+pub fn under_wine() -> bool {
+    crate::host::on_wine()
+}
+
 /// Pre-device probes and offline WARP must not initialize or lock in a real host.
 pub(crate) fn policy() -> &'static HostPolicy {
     /// Offline/pre-init fallback only. Assume native execution (wine = false)
