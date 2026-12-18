@@ -1161,12 +1161,16 @@ RWStructuredBuffer<Lamp> lamps : register(u0);
 StructuredBuffer<float4> lux : register(t1);
 // The room's typical light from every side, for `width` lamps: only the
 // first harmonic, the light times the square root of 4 pi. The cells hold
-// light by the first of `lux`'s scales, the lamps by the third.
+// light by the first of `lux`'s scales, the lamps by the third. `level` is
+// the share where the sky is seen, `constant` the share indoors
+// (`lamps_share`): a lit screen that follows the light around it sends more
+// out, which the next frame's cells take as more light around.
 [RootSignature(RS_LAMPS)]
 [numthreads(64, 1, 1)]
 void light_lamps(uint id : SV_DispatchThreadID) {
     if (id >= width) return;
-    float3 around = typical() * inside_scale() * lux[0].x * lux[0].w * 3.5449077;
+    float share = lerp(constant, level, saturate(cells[TYPICAL].z * 20.0));
+    float3 around = typical() * inside_scale() * share * lux[0].x * lux[0].w * 3.5449077;
     uint3 half_floats = f32tof16(all(isfinite(around)) ? clamp(around, 0.0, 65504.0) : 0.0);
     Lamp lamp = (Lamp)0;
     lamp.word[0] = half_floats.x | half_floats.y << 16;
@@ -1597,13 +1601,41 @@ pub(crate) fn note_lux(range: Option<(u64, u64)>) {
     LUX_AT.store(range.filter(|r| r.1 >= 16).map_or(0, |r| r.0), AtomicOrdering::Relaxed);
 }
 
+/// The share of the room's typical light the lamps and lit screens take:
+/// where the sky is seen (`LARP_AMBIENT_LAMPS=<share>`; unset: 1; `0`/`off`:
+/// the pass is off, they read darkness as before) and indoors
+/// (`LARP_AMBIENT_LAMPS_INSIDE=<share>`; unset: 0.5). Indoors their light
+/// came back to them: a lit screen sends out more with more light around
+/// it, and the next frame's cells take that as more light around. In a room
+/// of screens and signs the two ran each other up, with the stand-in's own
+/// light already in the cells.
+fn lamps_share() -> (f32, f32) {
+    static SET: OnceLock<(f32, f32)> = OnceLock::new();
+    *SET.get_or_init(|| parse_lamps(&var("LARP_AMBIENT_LAMPS", "1"), &var("LARP_AMBIENT_LAMPS_INSIDE", "0.5")))
+}
+
+fn parse_lamps(outside: &str, inside: &str) -> (f32, f32) {
+    let share = |set: &str, unset: f32| {
+        let set = set.trim();
+        if set.eq_ignore_ascii_case("off") {
+            return 0.0;
+        }
+        set.parse().ok().filter(|v: &f32| v.is_finite() && *v >= 0.0).map_or(unset, |v| v.min(2.0))
+    };
+    let outside = share(outside, 1.0);
+    let inside = if outside > 0.0 { share(inside, 0.5) } else { 0.0 };
+    (outside, inside)
+}
+
 /// [`Role::Lamps`]: the room's typical light for every lamp of the `len`
 /// bytes at title address `at`, which the title's program just wrote. As
 /// [`after`]: it replaces the list's compute root signature and pipeline;
 /// false if it recorded nothing.
 pub(crate) fn lamps(list: &HostList, at: u64, len: u64) -> bool {
     let lux_at = LUX_AT.load(AtomicOrdering::Relaxed);
-    if lux_at == 0 || !KEPT.load(AtomicOrdering::Relaxed) {
+    let (outside, inside) = lamps_share();
+    // F4's `off` is the title's own light, lamps included.
+    if lux_at == 0 || !KEPT.load(AtomicOrdering::Relaxed) || view() == View::Off || outside + inside <= 0.0 {
         return false;
     }
     let Some(pass) = pass() else { return false };
@@ -1618,6 +1650,8 @@ pub(crate) fn lamps(list: &HostList, at: u64, len: u64) -> bool {
     list.hold_copy(&lux);
     let count = (len / LAMP_BYTES) as u32;
     let mut words = [0u32; 50];
+    words[0] = outside.to_bits();
+    words[1] = inside.to_bits();
     words[6] = count;
     words[47] = inside_level().to_bits();
     let l = &list.list;
@@ -1850,6 +1884,16 @@ mod tests {
         assert_eq!(parse_specular("0.6, 0.25"), Some(Specular { share: 0.6, sky: 0.25 }));
         assert_eq!(parse_specular("0.6,7"), Some(Specular { share: 0.6, sky: 1.0 }));
         assert_eq!(parse_specular("0.6,x"), Some(Specular { share: 0.6, sky: 0.0 }));
+    }
+
+    #[test]
+    fn lamps_shares() {
+        assert_eq!(parse_lamps("1", "0.5"), (1.0, 0.5));
+        assert_eq!(parse_lamps("off", "0.5"), (0.0, 0.0));
+        assert_eq!(parse_lamps("0", "1"), (0.0, 0.0));
+        assert_eq!(parse_lamps("1", "0"), (1.0, 0.0));
+        assert_eq!(parse_lamps("x", "y"), (1.0, 0.5));
+        assert_eq!(parse_lamps("9", "OFF"), (2.0, 0.0));
     }
 
     #[test]
