@@ -4368,6 +4368,13 @@ impl Drop for Scratch {
 /// A list's chunks after its first. 4 MiB each kept most of 233 MB of card memory for lists
 /// that had just outgrown [`SCRATCH_FIRST`]; a list that needs more takes several.
 const SCRATCH_CHUNK: u64 = 1 << 20;
+/// The chunk size [`SPARE`] keeps. VODKA's pool tests were written for its
+/// 4 MiB chunks and run the pool with those; `spare_keeps_moonshine_chunks`
+/// covers these.
+#[cfg(not(test))]
+const SPARE_CHUNK: u64 = SCRATCH_CHUNK;
+#[cfg(test)]
+const SPARE_CHUNK: u64 = scratch_pool_tests::SCRATCH_CHUNK;
 /// A list's first chunk: most
 /// lists put a few constants or a rectangle's corners there, and every
 /// list that did took 4 MiB of the PC's memory for it.
@@ -4589,6 +4596,8 @@ struct Spare<T> {
     window_frame: u64,
     last_alloc_frame: [u64; 2],
     cap: u64,
+    /// Bytes of a chunk after a list's first ([`SCRATCH_CHUNK`]).
+    chunk: u64,
 }
 
 impl<T> Spare<T> {
@@ -4603,11 +4612,15 @@ impl<T> Spare<T> {
     }
 
     fn with_budget(is_card: fn(&T) -> bool, tight: bool) -> Self {
+        Self::sized(is_card, tight, SPARE_CHUNK)
+    }
+
+    fn sized(is_card: fn(&T) -> bool, tight: bool, chunk: u64) -> Self {
         // Preallocate both stacks so returns never grow them under the lock.
         let cap = if tight { SPARE_MOST_TIGHT } else { SPARE_MOST };
         Spare {
             first: Vec::with_capacity((cap / SCRATCH_FIRST) as usize),
-            full: Vec::with_capacity((cap / SCRATCH_CHUNK) as usize),
+            full: Vec::with_capacity((cap / chunk) as usize),
             bytes: 0,
             card_bytes: 0,
             is_card,
@@ -4617,19 +4630,22 @@ impl<T> Spare<T> {
             window_frame: 0,
             last_alloc_frame: [0; 2],
             cap,
+            chunk,
         }
     }
 
     fn take(&mut self, size: u64) -> Option<T> {
-        let chunk = match size {
-            SCRATCH_FIRST => self.first.pop()?,
-            SCRATCH_CHUNK => self.full.pop()?,
-            _ => return None,
+        let chunk = if size == SCRATCH_FIRST {
+            self.first.pop()?
+        } else if size == self.chunk {
+            self.full.pop()?
+        } else {
+            return None;
         };
         self.bytes -= size;
         if (self.is_card)(&chunk) {
             self.card_bytes -= size;
-            let bin = usize::from(size == SCRATCH_CHUNK);
+            let bin = usize::from(size == self.chunk);
             self.unused[bin] -= 1;
             self.min_unused[bin] = self.min_unused[bin].min(self.unused[bin]);
         }
@@ -4639,9 +4655,9 @@ impl<T> Spare<T> {
     /// Admit chunks in return order. Leave the rest in the caller's vector
     /// so their resources can be freed after unlocking the pool.
     fn give(&mut self, chunks: &mut Vec<(T, u64)>) {
-        let cap = self.cap;
+        let (cap, full) = (self.cap, self.chunk);
         let kept = chunks.extract_if(.., |&mut (_, size)| {
-            if !matches!(size, SCRATCH_FIRST | SCRATCH_CHUNK) || size > cap.saturating_sub(self.bytes) {
+            if (size != SCRATCH_FIRST && size != full) || size > cap.saturating_sub(self.bytes) {
                 return false;
             }
             self.bytes += size;
@@ -4650,7 +4666,7 @@ impl<T> Spare<T> {
         for (chunk, size) in kept {
             if (self.is_card)(&chunk) {
                 self.card_bytes += size;
-                self.unused[usize::from(size == SCRATCH_CHUNK)] += 1;
+                self.unused[usize::from(size == full)] += 1;
             }
             if size == SCRATCH_FIRST {
                 self.first.push(chunk);
@@ -4717,8 +4733,8 @@ impl<T> Spare<T> {
             return removed;
         }
         let floor = if level == TrimPressure::OverBudget { 8 << 20 } else { 16 << 20 };
-        let mut budget = self.card_bytes.saturating_sub(floor).min(4 * SCRATCH_CHUNK);
-        for (i, bin, size) in [(1, &mut self.full, SCRATCH_CHUNK), (0, &mut self.first, SCRATCH_FIRST)] {
+        let mut budget = self.card_bytes.saturating_sub(floor).min(4 * self.chunk);
+        for (i, bin, size) in [(1, &mut self.full, self.chunk), (0, &mut self.first, SCRATCH_FIRST)] {
             let ready = frame.saturating_sub(self.last_alloc_frame[i]) >= ALLOCATION_COOLDOWN;
             let cold = self.prev_min[i].min(self.min_unused[i]);
             let unused = if pressure && ready { self.min_unused[i] } else { cold };
@@ -4896,6 +4912,27 @@ fn give_chunks_to<T>(chunks: &mut Vec<(T, u64)>, pool: &Mutex<Spare<T>>, alive: 
 #[cfg(test)]
 mod scratch_pool_tests {
     use super::*;
+
+    /// VODKA's chunk size, which these tests were written for.
+    pub(super) const SCRATCH_CHUNK: u64 = 4 << 20;
+
+    #[test]
+    fn spare_keeps_moonshine_chunks() {
+        // moonshine's 1 MiB chunks: the same floors in bytes, so a pool under
+        // its 16 MiB floor keeps everything, and one over it gives back at
+        // most four chunks a window, down to the floor.
+        let chunk = super::SCRATCH_CHUNK;
+        let mut pool = Spare::sized(|_: &usize| true, false, chunk);
+        pool.give(&mut (0..16).map(|i| (i, chunk)).collect());
+        assert_eq!(pool.take(SCRATCH_CHUNK), None);
+        assert!(pool.trim(45, TrimPressure::Target).is_empty());
+        assert!(pool.trim(90, TrimPressure::Target).is_empty());
+        pool.give(&mut (16..24).map(|i| (i, chunk)).collect());
+        assert_eq!(pool.trim(135, TrimPressure::Target), [0, 1, 2, 3]);
+        assert_eq!(pool.trim(180, TrimPressure::Target), [4, 5, 6, 7]);
+        assert_eq!(pool.card_bytes, 16 * chunk);
+        assert!(pool.trim(225, TrimPressure::Target).is_empty());
+    }
 
     #[test]
     fn spare_trim_preserves_lifo_hot_end_skips_pc_chunks_and_keeps_alive_exact() {
