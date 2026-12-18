@@ -141,10 +141,22 @@ fn preload_floor_for(mode: PreloadNoDepthMode, tier: u8) -> Option<u64> {
     }
 }
 
-fn headroom_allows_preload(headroom: Option<(u64, u64)>, floor: u64) -> bool {
-    match headroom {
-        Some((commit, phys)) => commit >= floor && phys >= floor,
-        None => true,
+/// Physical memory the drawn tier leaves free ([`headroom_fits`]).
+const DRAWN_PHYSICAL_GUARD_BYTES: u64 = 1 << 30;
+
+/// Whether `(commit, physical)` headroom holds `need` for preloads of `tier`. The pipelines
+/// drawn in earlier runs are made by this run's draws anyway, at the moment a draw waits
+/// for one: loading them ahead takes no more memory in the end, only sooner. So the commit
+/// headroom gates them, with [`DRAWN_PHYSICAL_GUARD_BYTES`] of physical memory left as a
+/// guard. Gated on physical memory too, a 16 GB PC with 1.3 GB physically free and 11 GB
+/// of commit left paused them, and every one the title then drew was made in play. After
+/// AURA f7e3d79 (nogueiraaaabb, GPL-3.0-or-later), whose guard is 256 MB; here it is
+/// larger, as runs starting under 400 MB free hitch on the 4 GB test PC.
+fn headroom_fits(tier: u8, (commit, physical): (u64, u64), need: u64) -> bool {
+    if tier == TIER_DRAWN {
+        commit >= need && physical >= DRAWN_PHYSICAL_GUARD_BYTES
+    } else {
+        commit.min(physical) >= need
     }
 }
 
@@ -262,10 +274,10 @@ impl PreloadChecks {
                 headroom = sample();
                 if paused {
                     let resume = floor.saturating_add(PRELOAD_RECOVERY_MARGIN);
-                    if headroom.is_some_and(|(commit, ram)| commit.min(ram) >= resume) {
+                    if headroom.is_some_and(|headroom| headroom_fits(tier, headroom, resume)) {
                         next &= !paused_bit;
                     }
-                } else if !headroom_allows_preload(headroom, floor) {
+                } else if headroom.is_some_and(|headroom| !headroom_fits(tier, headroom, floor)) {
                     next |= paused_bit;
                 }
             }
@@ -5491,9 +5503,13 @@ mod tests {
         assert_eq!(preload_floor_for(PreloadNoDepthMode::Off, TIER_DRAWN), None);
 
         // RAM headroom check enforces both commit and physical free RAM floors.
-        assert!(headroom_allows_preload(Some((8 * GIB, 8 * GIB)), PRELOAD_UNSEEN_FLOOR_BYTES));
-        assert!(!headroom_allows_preload(Some((3 * GIB, 8 * GIB)), PRELOAD_UNSEEN_FLOOR_BYTES));
-        assert!(!headroom_allows_preload(Some((8 * GIB, 3 * GIB)), PRELOAD_UNSEEN_FLOOR_BYTES));
-        assert!(headroom_allows_preload(None, PRELOAD_UNSEEN_FLOOR_BYTES));
+        assert!(headroom_fits(TIER_NO_DEPTH_SHADOW, (8 * GIB, 8 * GIB), PRELOAD_UNSEEN_FLOOR_BYTES));
+        assert!(!headroom_fits(TIER_NO_DEPTH_SHADOW, (3 * GIB, 8 * GIB), PRELOAD_UNSEEN_FLOOR_BYTES));
+        assert!(!headroom_fits(TIER_NO_DEPTH_SHADOW, (8 * GIB, 3 * GIB), PRELOAD_UNSEEN_FLOOR_BYTES));
+        // Drawn pipelines: commit gates them, with a physical guard.
+        assert!(headroom_fits(TIER_DRAWN, (11 * GIB, 1281 << 20), PRELOAD_DRAWN_FLOOR_BYTES));
+        assert!(!headroom_fits(TIER_DRAWN, (GIB, 8 * GIB), PRELOAD_DRAWN_FLOOR_BYTES));
+        assert!(!headroom_fits(TIER_DRAWN, (26 * GIB, 900 << 20), PRELOAD_DRAWN_FLOOR_BYTES));
+        assert!(!headroom_fits(TIER_NO_DEPTH_SHADOW, (26 * GIB, 3 * GIB), PRELOAD_UNSEEN_FLOOR_BYTES));
     }
 }
