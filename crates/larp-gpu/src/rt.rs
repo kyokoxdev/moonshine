@@ -4646,6 +4646,32 @@ fn fast_trace_flags(top: bool, flags: u32) -> u32 {
     }
 }
 
+/// `LARP_RT_MINIMIZE_MEMORY` (on unless `0` or `off`): every structure is sized and built
+/// with D3D12's `MINIMIZE_MEMORY` flag, which asks the driver for smaller structures and
+/// smaller scratch at some cost in build and trace time. On a 4 GB card the structures,
+/// their scratch and frame generation's targets share what is left after the textures.
+/// The prebuild and the build both go through [`host_inputs`], so the title is told the
+/// same, smaller sizes it then builds into. Nothing changes with ray tracing off, where no
+/// structure is built.
+fn minimize_memory() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = crate::enabled_by_default("LARP_RT_MINIMIZE_MEMORY");
+        if !off() {
+            tracing::info!(
+                on,
+                "host ray tracing: structures built for least memory (LARP_RT_MINIMIZE_MEMORY=0 turns it off)"
+            );
+        }
+        on
+    })
+}
+
+/// `flags` with `MINIMIZE_MEMORY` added where `on`.
+fn small_flags(flags: u32, on: bool) -> u32 {
+    if on { flags | MINIMIZE_MEMORY } else { flags }
+}
+
 /// Adapted from iceboerg00/larp-amd 5414ec2 via VGLALALA/vodka-rdna 6b35050
 /// and VGLALALA's VODKA #1160.
 /// DXR forbids adding compaction to a source built without it. Dropping
@@ -4857,6 +4883,15 @@ mod compaction_tests {
     }
 
     #[test]
+    fn minimize_memory_adds_its_flag_and_keeps_the_others() {
+        use super::{MINIMIZE_MEMORY, small_flags};
+        let flags = ALLOW_COMPACTION | PERFORM_UPDATE;
+        assert_eq!(small_flags(flags, false), flags);
+        assert_eq!(small_flags(flags, true), flags | MINIMIZE_MEMORY);
+        assert_eq!(small_flags(small_flags(flags, true), true), flags | MINIMIZE_MEMORY);
+    }
+
+    #[test]
     fn in_place_update_preserves_prior_compactability() {
         // A full build with ALLOW_COMPACTION is compactable.
         assert!(compactable_after_build(ALLOW_COMPACTION, false, false));
@@ -4888,7 +4923,9 @@ fn host_inputs(
         } else {
             D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL
         },
-        Flags: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS(fast_trace_flags(top, flags) as i32),
+        Flags: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS(
+            small_flags(fast_trace_flags(top, flags), minimize_memory()) as i32,
+        ),
         NumDescs: if top { count } else { geometries.len() as u32 },
         DescsLayout: D3D12_ELEMENTS_LAYOUT_ARRAY,
         Anonymous: if top {
@@ -6199,6 +6236,7 @@ mod build_batch_tests {
 const ALLOW_COMPACTION: u32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_COMPACTION.0 as u32;
 const ALLOW_UPDATE: u32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE.0 as u32;
 const PERFORM_UPDATE: u32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE.0 as u32;
+const MINIMIZE_MEMORY: u32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_MINIMIZE_MEMORY.0 as u32;
 
 /// A [`PostBuild`] of `qwords` qwords, zeroed; `None` (counted: no buffer) when it cannot be
 /// made, and then the call's structures have no compacted size.
