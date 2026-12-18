@@ -99,11 +99,12 @@ fn translation_inputs() {
     // Moved on purpose since v0.7.2, so cached translations are made again once:
     // LARP_PINGPONG_EXCHANGE is off by default (#2789), and promoted constant
     // buffers are read at rows NVIDIA's driver cannot know (#2396). Repeated
-    // discards are dropped too (#2512).
+    // discards are dropped too (#2512). Moonshine's own translator changes
+    // moved it again when VODKA v0.7.7 was merged.
     pin(
         "translator",
         larp_shader::sources().iter().copied().chain([SHADER]),
-        "84489667448adc8f620585c604c8ce3a124e623e561048bea47cee5e75f8ed4b",
+        "5106b71bc397a16c968c6a0e3369288e9eba9b8b6da057413b08baf717a720b5",
     );
     // Per-program rules are deliberately excluded from sources().
     let src = repo().join("crates/larp-shader/src/emit");
@@ -203,6 +204,7 @@ fn pipeline_keys() {
 #[test]
 fn replacement_inputs() {
     // A stale build tree must not hide a source edit, addition or removal.
+    // Moonshine's replacements moved this when VODKA v0.7.7 was merged.
     let dir = repo().join("shaders/replace");
     let sources = files(&dir)
         .into_iter()
@@ -225,7 +227,7 @@ fn replacement_inputs() {
             section(build, "fn compile(", "fn stage_replacements(").to_owned(),
             section(build, "fn replacements()", "compile_pending(jobs,").to_owned(),
         ]),
-        "2bdc31ad610f1b1252d46d5e030d7621a26129037e6a9c9a7736866b106a529d",
+        "4cba5526c4a3d9f442739c423a20ead492df9ae33a7a518a7e74d696da2463ea",
     );
 }
 
