@@ -324,7 +324,7 @@ fn end() {
     larp_gpu::pipeline::save_pipeline_cache();
     larp_gpu::dlss::nr::clean_exit(0);
     let switch = std::env::var_os("LARP_CLEAN_EXIT");
-    let wine = larp_gpu::on_wine();
+    let wine = larp_gpu::under_wine();
     let frame_generation = larp_gpu::streamline::active() || larp_gpu::dlssfg::running().is_some();
     let clean = clean_exit(switch.as_deref(), wine, frame_generation);
     tracing::info!(

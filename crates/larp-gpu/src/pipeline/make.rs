@@ -3874,12 +3874,12 @@ static POOL: OnceLock<Pool> = OnceLock::new();
 static WARM_START: AtomicBool = AtomicBool::new(false);
 
 /// How the worker counts were chosen: by the defaults for this CPU and RAM,
-/// or by `LARP_PIPELINE_WORKERS`, or capped for an AMD driver.
+/// or by `LARP_PIPELINE_WORKERS`, or capped by the vendor policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sizing {
     Defaults,
     Asked,
-    Amd,
+    Capped,
 }
 
 fn worker_sizing() -> Sizing {
@@ -3888,8 +3888,8 @@ fn worker_sizing() -> Sizing {
         .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()));
     if asked {
         Sizing::Asked
-    } else if larp_shader::emit::host_is_amd() {
-        Sizing::Amd
+    } else if crate::vendor::policy().pipeline_worker_cap.is_some() {
+        Sizing::Capped
     } else {
         Sizing::Defaults
     }
