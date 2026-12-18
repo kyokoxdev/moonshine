@@ -8137,7 +8137,7 @@ impl State {
     /// host slots are those the bind just wrote in the tables' lists.
     fn ambient(&self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> bool {
         use crate::ambient::{
-            AIR, DEPTH, LAMPS, LIGHT, LUX, MISS_DEPTH, MISS_LIGHT, MissNote, RADIANCE, Role, Views,
+            AIR, DEPTH, LAMPS, LIGHT, LUX, MISS_DEPTH, MISS_LIGHT, MissNote, PROBE_MISS_LIGHT, RADIANCE, Role, Views,
         };
         let Some(t) = p.stages.first().map(|s| s.translated()) else {
             return false;
@@ -8158,6 +8158,13 @@ impl State {
                 return false;
             };
             return crate::ambient::lamps(list, at, len);
+        }
+        if role == Role::ProbeMiss {
+            let Some((at, len)) = buffer(ResourceType::Uav, PROBE_MISS_LIGHT) else {
+                once!(program = %p.name, "stand-in: the screen probes' rays' light is not where it was; left as the title has it");
+                return false;
+            };
+            return crate::ambient::probe_rays(list, at, len);
         }
         if role == Role::Radiance {
             crate::ambient::note_lux(buffer(ResourceType::Srv, LUX));
@@ -8263,7 +8270,7 @@ impl State {
             Role::Air => AIR,
             Role::Miss => MISS_LIGHT,
             // Found by format alone (`scan`).
-            Role::Cache | Role::Glint | Role::Lamps => (u8::MAX, 0),
+            Role::Cache | Role::Glint | Role::Lamps | Role::ProbeMiss => (u8::MAX, 0),
         };
         // A depth-stencil texture's view of its stencil plane (formats
         // X32_TYPELESS_G8X24_UINT, X24_TYPELESS_G8_UINT, or a 2D view of plane
@@ -8344,7 +8351,7 @@ impl State {
                         && want.is_none_or(|(w, h)| (d.Width, d.Height) == (w, h))
                 })
             }
-            Role::Lamps => unreachable!("recorded above"),
+            Role::Lamps | Role::ProbeMiss => unreachable!("recorded above"),
         };
         // For the roles found by format: once each, what was taken, or every
         // unordered view of the program when none fits.
@@ -8410,7 +8417,7 @@ impl State {
                     // Series S binds a half-size R32_FLOAT depth the reflection image's size.
                     .or_else(|| scan(ResourceType::Srv, &|d| miss_depth_fmt(d) && same(d)))
             }
-            Role::Radiance | Role::Air | Role::Cache | Role::Glint | Role::Lamps => image,
+            Role::Radiance | Role::Air | Role::Cache | Role::Glint | Role::Lamps | Role::ProbeMiss => image,
         };
         let (Some((of, image)), Some((seen, depth))) = (image, depth) else {
             static SAID: AtomicU64 = AtomicU64::new(0);
@@ -13093,7 +13100,8 @@ impl State {
                 role @ (crate::ambient::Role::Miss
                 | crate::ambient::Role::Resolve
                 | crate::ambient::Role::Cache
-                | crate::ambient::Role::Glint),
+                | crate::ambient::Role::Glint
+                | crate::ambient::Role::ProbeMiss),
             ) =
                 p.stages.first().and_then(|s| s.shader.ambient)
                 && crate::ambient::on()

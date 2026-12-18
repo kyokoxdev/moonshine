@@ -1278,8 +1278,11 @@ fn off_group(hash: &str) -> Option<usize> {
         "e07a678d3f79d4cd" | "5ff1c28eb25904c0" | "b58eb3ca6ee46427" | "f607780aa8e502d0" | "a53a7977fe762268" => 1,
         // CS_RTDistantShadowTrace32_Tiled, its LeakPlug and both TemporalUpsample4X32_Tiled
         "a1b20bc47e3c9597" | "17829ac71aab4e8d" | "e8c962358d862e3f" | "afeea48bbb9913ad" => 2,
-        // CS_ScreenProbes_TraceRays_RayBinning_BVH_Mixed_ShaderBinning_WithFar
-        "f22a76fcb967ee59" => 3,
+        // indirect_diffuse_lighting: every CS_ScreenProbes_TraceRays_*_BVH_* variant,
+        // CS_ScreenProbe_RayMiss and CS_PPR_Raytrace
+        "0f9382de73901605" | "306e8053bb5c7b83" | "3adb6fc86da11a5b" | "9ac4b1d124bf5473" | "ca91c1392fd098a4"
+        | "d5f6125b52723fc9" | "f22a76fcb967ee59" | "f76abe011ea678b3" | "b48d48f8304e5bd3"
+        | "be59cd593738e557" => 3,
         // CS_RaytraceVBuffer_RayBinning_ShaderBinning_Mixed_WithFar, CS_GatherAlphaVBuffer_WithFar
         "6d7fe7745ab9c6d8" | "36f04a4ed0ad1d9b" => 4,
         // CS_RaytraceShadows_Mixed, CS_TraceShadowRays_Checkerboard, CS_LaserLightShadowRaytracing
@@ -1310,13 +1313,16 @@ fn off_skipped(skip: &OffSkip, hash: &str) -> bool {
 ///   sun's cascades, still or moving with the view. Run, they write it lit,
 ///   for a little card time.
 /// - `screen`, `reflect`, `shadows` (only when listed, to try): the screen
-///   probes' ray trace, the reflections' traces at half size, and the
-///   ray-traced sun, checkerboard and laser shadows. Every one of their rays
-///   misses against the empty structure, and the stand-in (`crate::ambient`)
-///   does not read what they write. Skipped, what they write is not written:
-///   the programs after them read the frame before's (or the memory's) in
-///   its place, which may show as stale light, reflections or shadow, as
-///   `distant` did.
+///   probes' ray traces (every variant, the program that gives their misses
+///   the sky's light, and the pixel probes' trace), the reflections' traces
+///   at half size, and the ray-traced sun, checkerboard and laser shadows.
+///   With `screen` all ten skipped a bar stayed out of the white the probes'
+///   misses ran it to (`crate::ambient::Role::ProbeMiss` holds those instead),
+///   but the lighting flashed: what the traces write was not written. Every one of their rays misses against the empty structure,
+///   and the stand-in (`crate::ambient`) does not read what they write.
+///   Skipped, what they write is not written: the programs after them read
+///   the frame before's (or the memory's) in its place, which may show as
+///   stale light, reflections or shadow, as `distant` did.
 /// - `skinning`: the geometry posed for the ray-tracing structures
 ///   ([`BVH_SKINNING`]), which are not built.
 /// - a program's hash: any compute program, to try one from the card times.
@@ -2942,7 +2948,12 @@ mod tests {
         // bvh_skinning_smh:CSGenerateHairVB
         assert!(!off_skipped(&skip, "72f552f4553fb5f9"));
         assert!(!off_skipped(&skip, "a1b20bc47e3c9597"));
-        assert!(!off_skipped(&skip, "f22a76fcb967ee59"));
+        // The screen probes' traces and their miss program run by default
+        // (`Role::ProbeMiss` holds what the misses take); listed, all go.
+        for hash in ["f22a76fcb967ee59", "f76abe011ea678b3", "b48d48f8304e5bd3", "be59cd593738e557"] {
+            assert!(!off_skipped(&skip, hash), "{hash}");
+            assert!(off_skipped(&off_skip_set(Some("screen")), hash), "{hash}");
+        }
         assert_eq!(off_skip_set(Some("0")), OffSkip::default());
         assert_eq!(off_skip_set(Some("none")), OffSkip::default());
     }

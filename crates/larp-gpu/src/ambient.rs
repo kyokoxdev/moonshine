@@ -75,6 +75,15 @@
 //!   a window for one pixel of a rough floor among misses, which the
 //!   upscaler showed as frost. 0: as the title.
 //!
+//! - [`Role::ProbeMiss`]: the screen probes' rays that leave the screen find
+//!   nothing, and `CS_ScreenProbe_RayMiss` gives them the sky's light,
+//!   indoors too; the probes' history took it in frame after frame and a bar
+//!   or club washed out to white within a minute or two (the stand-in off as
+//!   well). Right after it, their light (a buffer of R9G9B9E5) is held to `LARP_AMBIENT_PROBE_MISS`
+//!   (2) times the room's typical light, sky on screen or not (let go where
+//!   sky showed, a door or window in view turned it white at once). Skipping the traces instead (`LARP_RT_OFF_SKIP=screen`)
+//!   left their images unwritten, and the lighting flashed. 0: as the title.
+//!
 //! - [`Role::Lamps`]: the title sets lamps and lit screens that follow the
 //!   light around them (the phone's, by day) by that same cache, read once a
 //!   frame for each. Its passes not dispatched, they read darkness, and the
@@ -132,6 +141,9 @@ pub(crate) enum Role {
     /// Reads the light around each lamp and lit screen from the world
     /// irradiance cache (`CS_LightMixer_SampleIrradianceCache`).
     Lamps,
+    /// Gives the screen probes' rays that found nothing the sky's light
+    /// (`CS_ScreenProbe_RayMiss`).
+    ProbeMiss,
 }
 
 /// The program's part in this, by its name in the container.
@@ -149,6 +161,8 @@ pub(crate) fn role(container: &[u8]) -> Option<Role> {
         Some(Role::Glint)
     } else if has(b"CS_LightMixer_SampleIrradianceCache") {
         Some(Role::Lamps)
+    } else if has(b"CS_ScreenProbe_RayMiss") {
+        Some(Role::ProbeMiss)
     } else if is_miss(container) {
         Some(Role::Miss)
     } else {
@@ -188,6 +202,9 @@ pub(crate) const RADIANCE: (u8, u32) = (1, 16);
 /// writes the light around each lamp ([`LAMP_BYTES`] each).
 pub(crate) const LUX: (u8, u32) = (0, 168);
 pub(crate) const LAMPS: (u8, u32) = (1, 24);
+/// Where the screen probes' miss program writes its rays' light (u44: a
+/// buffer of R9G9B9E5, one a ray, the traces' hits in it as well).
+pub(crate) const PROBE_MISS_LIGHT: (u8, u32) = (1, 112);
 /// 27 half floats, nine harmonics in red, green and blue, and one unused.
 const LAMP_BYTES: u64 = 56;
 /// Where the light the air scatters is.
@@ -299,6 +316,14 @@ pub(crate) fn cache() -> f32 {
 pub(crate) fn water() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
     *SET.get_or_init(|| multiple("LARP_AMBIENT_WATER", "3"))
+}
+
+/// `LARP_AMBIENT_PROBE_MISS`: the most the screen probes' rays keep, as a
+/// multiple of the room's typical light, sky on screen or not
+/// ([`Role::ProbeMiss`]; 0: the title's).
+pub(crate) fn probe_miss() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| multiple("LARP_AMBIENT_PROBE_MISS", "2"))
 }
 
 /// `LARP_AMBIENT_GLINT`: the most a reflection texel keeps, as a multiple
@@ -1253,8 +1278,8 @@ void clamp_water(uint3 at : SV_DispatchThreadID) {
 }
 #endif
 
-#ifdef RAISE
-RWTexture2D<uint> light : register(u0);
+#if defined(RAISE) || defined(RAYS)
+// R9G9B9E5 in a uint, as the title packs its probes' light.
 float3 unpack(uint v) {
     return float3(v & 511, (v >> 9) & 511, (v >> 18) & 511) * exp2(float(v >> 27) - 24.0);
 }
@@ -1267,6 +1292,29 @@ uint pack(float3 c) {
     uint3 m = min(uint3(c * scale + 0.5), 511u);
     return m.r | (m.g << 9) | (m.b << 18) | (uint(e) << 27);
 }
+#endif
+
+#ifdef RAYS
+#define RS_RAYS "RootConstants(num32BitConstants=50, b0), UAV(u0), UAV(u1)"
+RWByteAddressBuffer rays : register(u0);
+// The screen probes' rays' light (`width` of them): no brighter than
+// `level` times the room's typical light, in their own colour. Always: let
+// go where sky is on screen (as water is), a bar went white the moment its
+// door or a window came into view.
+[RootSignature(RS_RAYS)]
+[numthreads(64, 1, 1)]
+void clamp_rays(uint id : SV_DispatchThreadID) {
+    if (id >= width) return;
+    float3 was = unpack(rays.Load(id * 4));
+    float cap = level * max(dot(typical(), LUMA), floor_level);
+    float has = dot(was, LUMA);
+    if (has <= cap) return;
+    rays.Store(id * 4, pack(was * (cap / has)));
+}
+#endif
+
+#ifdef RAISE
+RWTexture2D<uint> light : register(u0);
 [RootSignature(RS)]
 [numthreads(8, 8, 1)]
 void raise(uint3 at : SV_DispatchThreadID) {
@@ -1394,6 +1442,8 @@ struct Pass {
     /// [`Role::Lamps`]' pass, with its own root signature; none if it did
     /// not build.
     lamps: Option<(ID3D12RootSignature, ID3D12PipelineState)>,
+    /// [`Role::ProbeMiss`]' pass; none if it did not build.
+    rays: Option<(ID3D12RootSignature, ID3D12PipelineState)>,
     cells: ID3D12Resource,
     points: ID3D12Resource,
 }
@@ -1461,6 +1511,12 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
     let lamps = build(device, &mut lamps_root, "LAMPS", s!("light_lamps"))
         .inspect_err(|e| tracing::warn!(error = %e, "stand-in: no light around the lamps and lit screens"))
         .ok();
+    let mut rays_root = None;
+    let rays = build(device, &mut rays_root, "RAYS", s!("clamp_rays"))
+        .inspect_err(|e| tracing::warn!(error = %e, "stand-in: the screen probes' missed rays keep the sky's light"))
+        .ok()
+        .zip(rays_root)
+        .map(|(pso, root)| (root, pso));
     let made = |bytes| buffer(bytes).ok_or_else(windows::core::Error::empty);
     Ok(Pass {
         root: root.ok_or_else(windows::core::Error::empty)?,
@@ -1475,6 +1531,7 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
         store,
         clamp,
         lamps: lamps_root.zip(lamps),
+        rays,
         cells: made(CELL_BYTES)?,
         points: made(POINT_BYTES)?,
     })
@@ -1697,6 +1754,44 @@ pub(crate) fn lamps(list: &HostList, at: u64, len: u64) -> bool {
     true
 }
 
+/// After the screen probes' miss program, its rays' light (`len` bytes at
+/// `at` in the title's memory, one R9G9B9E5 each) held to the room's
+/// ([`Role::ProbeMiss`]); false if it recorded nothing.
+pub(crate) fn probe_rays(list: &HostList, at: u64, len: u64) -> bool {
+    let level = probe_miss();
+    if level <= 0.0 || !KEPT.load(AtomicOrdering::Relaxed) || view() == View::Off {
+        return false;
+    }
+    let Some(pass) = pass() else { return false };
+    let Some((root, pso)) = &pass.rays else { return false };
+    let Some(to) = crate::shadow::find(at, len) else {
+        return false;
+    };
+    let count = (len / 4) as u32;
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| tracing::info!(rays = count, level, "stand-in: the screen probes' missed rays held to the room's light"));
+    list.keep(&pass.cells);
+    list.hold_copy(&to);
+    let mut words = [0u32; 50];
+    words[0] = level.to_bits();
+    words[6] = count;
+    words[11] = floor_level().to_bits();
+    let l = &list.list;
+    // SAFETY: an open list; buffers it keeps, the rays' bound for writing by
+    // the title's dispatch just before.
+    unsafe {
+        uav_barrier(l);
+        l.SetComputeRootSignature(root);
+        l.SetComputeRoot32BitConstants(0, words.len() as u32, words.as_ptr().cast(), 0);
+        l.SetComputeRootUnorderedAccessView(1, to.gpu(at));
+        l.SetComputeRootUnorderedAccessView(2, pass.cells.GetGPUVirtualAddress());
+        l.SetPipelineState(pso);
+        l.Dispatch(count.div_ceil(64), 1, 1);
+        uav_barrier(l);
+    }
+    true
+}
+
 /// After the title's program of that role, in `list` with the program's view
 /// heap set. Replaces the list's compute root signature and pipeline; false
 /// if it recorded nothing.
@@ -1875,7 +1970,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                 }
                 run(&pass.raise, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
             }
-            Role::Cache | Role::Glint | Role::Lamps => unreachable!("recorded above"),
+            Role::Cache | Role::Glint | Role::Lamps | Role::ProbeMiss => unreachable!("recorded above"),
             Role::Miss => {
                 // The points afresh, from this frame's depth: the diffuse
                 // stand-in makes them later in the frame.
@@ -1953,7 +2048,7 @@ mod tests {
         assert_eq!(role(b"CS_TemporalResolve"), None);
         assert_eq!(role(b"..CS_RayMiss_de6b91a6_Wrapped.."), Some(Role::Miss));
         assert_eq!(role(b"..CS_RayMiss_Volumetrics_3c5d8c00_Wrapped.."), None);
-        assert_eq!(role(b"..CS_ScreenProbe_RayMiss_80a88544_Wrapped.."), None);
+        assert_eq!(role(b"..CS_ScreenProbe_RayMiss_80a88544_Wrapped.."), Some(Role::ProbeMiss));
         assert_eq!(role(b"..CS_IrradianceCache_Shade_0a1b2c3d.."), Some(Role::Cache));
         assert_eq!(role(b"..CS_IrradianceCache_ShadeSecondary_0a1b2c3d.."), Some(Role::Cache));
         assert_eq!(role(b"..CS_LightMixer_SampleIrradianceCache_0a1b2c3d.."), Some(Role::Lamps));
