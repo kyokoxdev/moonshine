@@ -93,6 +93,8 @@ use windows::core::Interface;
 use crate::host::{Host, HostList, transition};
 use crate::object::This;
 
+mod letterbox;
+
 /// The most frames generated to one of the title's (a 4x rate).
 const MOST_GENERATED: u32 = 3;
 
@@ -1281,9 +1283,9 @@ fn camera_cuts_reset() -> bool {
 }
 
 /// Whether the frame is in a cutscene, where shot changes are looked for
-/// more closely. Nothing says so yet.
+/// more closely: its black bars are on screen.
 fn in_cutscene() -> bool {
-    false
+    letterbox::on() && letterbox::shown()
 }
 
 /// The camera a frame ago and the step it took from the one before, to
@@ -1486,6 +1488,8 @@ struct Presenting {
     warp_field: Option<crate::framewarp::field::Field>,
     field_refused: bool,
     stretched: Option<(ID3D12Resource, [u32; 2], i32)>,
+    /// A cutscene's bars in the picture, for DLSS-G.
+    letterbox: letterbox::Letterbox,
     /// Things lists of ours name, each until our fence passes its value.
     retiring: Vec<(u64, Box<dyn std::any::Any + Send>)>,
     /// FSR 2x queues exactly one real picture per successful generated call.
@@ -1526,6 +1530,7 @@ impl Presenting {
             warp_field: None,
             field_refused: false,
             stretched: None,
+            letterbox: letterbox::Letterbox::default(),
             retiring: Vec::new(),
             waiting: None,
             cadence: Cadence::default(),
@@ -1557,6 +1562,10 @@ impl Presenting {
         self.pictures = None;
         self.warp_field = None;
         self.stretched = None;
+        // Its readback buffers may still be copied into.
+        let letterbox = std::mem::take(&mut self.letterbox);
+        self.retire(Box::new(letterbox));
+        letterbox::hide();
     }
 
     fn resize_ready(&mut self, done: Finished) {
@@ -2450,6 +2459,7 @@ fn streamline_off() {
     RUNNING.store(0, Relaxed);
     invalidate_inputs(true);
     held(&SL_EARLIER).clear();
+    letterbox::hide();
     tracing::info!("DLSS frame generation: off; the title's frames are presented as they are");
 }
 
@@ -2635,6 +2645,13 @@ fn streamline_frame(
     }
     let mut work = crate::framewarp::WarpWork::default();
     let mut field = p.warp_field.take();
+    let mut bars = std::mem::take(&mut p.letterbox);
+    if letterbox::on() {
+        let finished = p.observe();
+        if finished != u64::MAX {
+            bars.read(finished);
+        }
+    }
     let mut field_recorded = false;
     let mut field_failed = false;
     let ran = p.run(host, |list| {
@@ -2712,6 +2729,11 @@ fn streamline_frame(
                 }
             }
         }
+        if let Some(kept) = hudless.as_ref().filter(|_| letterbox::on()) {
+            // SAFETY: an open list of ours; the motion vectors' copy in its
+            // state of rest, the picture back in its own (a copy's source).
+            unsafe { bars.record(list, &inputs.copies.vectors, inputs.vectors_size, INPUT_REST, kept, window) };
+        }
         let extent = |w: u32, h: u32| crate::streamline::Extent { top: 0, left: 0, width: w, height: h };
         tagged = crate::streamline::tag(
             frame,
@@ -2738,6 +2760,8 @@ fn streamline_frame(
             }),
         );
     });
+    bars.sent(ran, p.sent);
+    p.letterbox = bars;
     work.bind_private(&p.fence, p.sent, ran);
     let has_hudless = hudless.is_some();
     p.retire(Box::new((hudless, inputs.copies.clone())));

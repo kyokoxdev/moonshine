@@ -61,6 +61,7 @@ const RECORD: usize = 32;
 /// diagnostics, and this switch itself.
 const RUNTIME_ONLY: &[&str] = &[
     "LARP_FG_CAMERA_CUT",
+    "LARP_FG_LETTERBOX",
     "LARP_GEOMETRY_CHUNK_KB",
     "LARP_TIGHT_COPIES",
     "LARP_TIGHT_COPIES_GUARD",
