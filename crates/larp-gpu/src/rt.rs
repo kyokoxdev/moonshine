@@ -2935,6 +2935,26 @@ pub(crate) fn block(size: u64, title: impl FnOnce(u64) -> u64) -> u64 {
     if ready().is_none() {
         return title(size);
     }
+    // With ray tracing off nothing is built in a block. A reserved one costs no card memory, a
+    // whole one (NVIDIA under Wine, or no tiled resources) the title's 250 MiB: that block goes
+    // to the title's memory instead, as where no buffer can be made. After moonshine#36.
+    if off() && !crate::sparse::reserved(Class::Structures) && crate::enabled_by_default("LARP_RT_OFF_TITLE_BLOCKS") {
+        C[C_BLOCKS_TITLE].fetch_add(1, Ordering::Relaxed);
+        let at = title(size);
+        if at != 0 {
+            blocks().title.insert(at);
+        }
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| {
+            tracing::info!(
+                size,
+                made = at != 0,
+                "host ray tracing: LARP_RT=off, the title's structure memory is left to the title \
+                 (LARP_RT_OFF_TITLE_BLOCKS=0 makes it on the card; said once)"
+            );
+        });
+        return at;
+    }
     let Some((resource, sparse)) = structure_buffer(size, "ray tracing structure memory", Backing::Block) else {
         C[C_BLOCKS_TITLE].fetch_add(1, Ordering::Relaxed);
         static SAID: std::sync::Once = std::sync::Once::new();
