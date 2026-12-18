@@ -2,6 +2,7 @@
 
 ## Unreleased - 4 GB VRAM ports from Jayopur's build
 
+- DLSS frame generation no longer smears the edges of a cutscene's black bars. The title draws the bars over a picture whose motion vectors still move the scene behind them, so the generated frames pulled black into the picture and the picture into the bars. Three columns of the picture are read back each frame, and the vectors under bars seen two frames running are cleared. While the bars show, camera cuts are also looked for more closely (a turn of about 32 degrees, a zoom, or a sudden jump). `LARP_FG_LETTERBOX=0` turns it off.
 - Frame generation starts anew at camera cuts that the title does not flag (a teleport, or a sudden turn of more than 60 degrees), so the generated frames no longer smear the last shot into the next. After VODKA #4167 by motixo. `LARP_FG_CAMERA_CUT=0` turns it off.
 - Menus and the map are no longer held at 15 FPS with frame generation on. The automatic base-rate cap rose one step every few seconds, and only after a backoff that grew to two minutes while play flapped between 15 and 18. It now lifts at once when every frame since its last check has room for the rate the title asks for.
 - The launcher's last Ray Tracing Off: Skipped Work choice, Run everything, is now called Nothing skipped (testing only). It read as the most skipped work, but it skips none: the passes whose rays can only miss run, and glass, haze and lamps indoors are lit as if under the sky.
