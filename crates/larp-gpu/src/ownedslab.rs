@@ -107,6 +107,22 @@ fn may_grow(live: u64, kept: u64, size: u64) -> bool {
             .saturating_add(SLACK)
 }
 
+/// Where copies cut on `align` bytes may end in a heap. A root constant
+/// buffer view has no size and reads up to 64 KiB from where it starts; a
+/// copy placed on [`ALIGN`] always leaves that much before the heap ends,
+/// one placed tightly at a heap's end did not, and a view there could read
+/// past the heap. So tight copies stop [`ALIGN`] bytes short of the end
+/// (`guard`: `LARP_TIGHT_COPIES_GUARD=0` places them to the end). From VODKA
+/// #3758 by SlickAmogus.
+fn usable_end(align: u64, guard: bool) -> u64 {
+    if guard && align < ALIGN { HEAP - ALIGN } else { HEAP }
+}
+
+fn guard_end() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| crate::enabled_by_default("LARP_TIGHT_COPIES_GUARD"))
+}
+
 /// A heap copies are placed in.
 struct Slab<H> {
     heap: H,
@@ -121,8 +137,12 @@ struct Slab<H> {
 impl<H> Slab<H> {
     /// Where `bytes` go in this heap, taken, and whether a copy was there
     /// before.
-    fn take(&mut self, bytes: u64) -> Option<(u64, bool)> {
-        let free = self.free.iter().find(|&(_, &len)| len >= bytes).map(|(&at, &len)| (at, len));
+    fn take(&mut self, bytes: u64, end: u64) -> Option<(u64, bool)> {
+        let free = self
+            .free
+            .iter()
+            .find(|&(&at, &len)| len >= bytes && at + bytes <= end)
+            .map(|(&at, &len)| (at, len));
         let (at, stale) = match free {
             Some((at, len)) => {
                 self.free.remove(&at);
@@ -131,7 +151,7 @@ impl<H> Slab<H> {
                 }
                 (at, true)
             }
-            None if self.fresh + bytes <= HEAP => {
+            None if self.fresh + bytes <= end => {
                 self.fresh += bytes;
                 (self.fresh - bytes, false)
             }
@@ -193,12 +213,13 @@ impl<H: Clone> Slabs<H> {
             return None;
         }
         let bytes = size.next_multiple_of(self.align);
+        let end = usable_end(self.align, guard_end());
         // The fullest first: the emptiest are then left to empty.
         let mut fullest: Vec<(u64, u64)> = self.heaps.iter().map(|(&n, slab)| (slab.live, n)).collect();
         fullest.sort_unstable_by(|a, b| b.cmp(a));
         let found = fullest.into_iter().find_map(|(_, n)| {
             let slab = self.heaps.get_mut(&n)?;
-            let (at, stale) = slab.take(bytes)?;
+            let (at, stale) = slab.take(bytes, end)?;
             Some((slab.heap.clone(), Range { heap: n, at, bytes }, stale))
         });
         let placed = match found {
@@ -531,6 +552,23 @@ mod tests {
         assert_eq!(properties(false).Type, D3D12_HEAP_TYPE_DEFAULT);
         assert!(shadow_buffer(0, true).is_none());
         assert!(shadow_buffer(LARGEST + 1, false).is_none());
+    }
+
+    #[test]
+    fn tight_copies_end_64_kib_before_the_heap() {
+        assert_eq!(usable_end(ALIGN, true), HEAP);
+        assert_eq!(usable_end(TIGHT, true), HEAP - ALIGN);
+        assert_eq!(usable_end(TIGHT, false), HEAP);
+        let mut slab = Slab { heap: (), fresh: 0, free: BTreeMap::new(), live: 0 };
+        let end = usable_end(TIGHT, true);
+        assert_eq!(slab.take(end - TIGHT, end), Some((0, false)));
+        assert_eq!(slab.take(TIGHT, end), Some((end - TIGHT, false)));
+        assert_eq!(slab.take(TIGHT, end), None, "nothing past the guard");
+        // A free range reaching into the guard is not used for a copy that would end in it.
+        slab.give_back(end - TIGHT, TIGHT);
+        slab.free.insert(end, ALIGN);
+        assert_eq!(slab.take(2 * TIGHT, end), None);
+        assert_eq!(slab.take(TIGHT, end), Some((end - TIGHT, true)));
     }
 
     #[test]

@@ -62,6 +62,7 @@ const RECORD: usize = 32;
 const RUNTIME_ONLY: &[&str] = &[
     "LARP_GEOMETRY_CHUNK_KB",
     "LARP_TIGHT_COPIES",
+    "LARP_TIGHT_COPIES_GUARD",
     "LARP_VOLUMES_FIRST",
     // Profile storage is independent of pipeline descriptions. The actual
     // post-processing settings are hashed separately in identity_now.
