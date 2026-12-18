@@ -205,8 +205,73 @@ fn effective(wanted: u8, reserved: bool, force: bool, dlss: bool) -> (u8, bool) 
 
 fn effective_now() -> (u8, bool) {
     let wanted = WANTED.load(Relaxed);
-    effective(wanted, crate::xefg::reserves_latency(), reflex_with_xefg(),
-        wanted == Mode::Off as u8 && crate::streamline::active() && crate::dlssfg::dlss_wanted())
+    let (mode, reserved) = effective(wanted, crate::xefg::reserves_latency(), reflex_with_xefg(),
+        wanted == Mode::Off as u8 && crate::streamline::active() && crate::dlssfg::dlss_wanted());
+    if mode == Mode::On as u8 && slow_frames() && !crate::dlssfg::dlss_wanted() {
+        (Mode::Off as u8, reserved)
+    } else {
+        (mode, reserved)
+    }
+}
+
+/// The presents' interval averaged (microseconds, 1/16 of each new one), the last present,
+/// and whether the frames are slow enough that the low latency sleep is let go.
+static PRESENT_EMA_US: AtomicU64 = AtomicU64::new(0);
+static LAST_PRESENT_US: AtomicU64 = AtomicU64::new(0);
+static SLOW: AtomicBool = AtomicBool::new(false);
+/// Slow under about 36 frames a second, fast again over about 45.
+const SLOW_ENTER_US: u64 = 28_000;
+const SLOW_LEAVE_US: u64 = 22_000;
+
+/// Whether the low latency mode ("on", not "boost") is let go for now: frames are slow and
+/// DLSS frame generation, which needs the mode, is not asked for. With the card the
+/// bottleneck at 15-20 frames a second, the driver's sleep started each tick as late as the
+/// card could take its frame and no frame stood ready in the queue, so a tick or a
+/// preparation 10-30 ms longer than the last was a present that much late (one session: 1215
+/// frames over 70 ms at a 60 ms median, 29 ms of sleep in them on average). Without it a
+/// frame waits in the queue and takes such a spike up, for one frame more of latency.
+/// `LARP_REFLEX_SLOW=keep` keeps the mode whatever the frame rate. After AURA ad6d1d7
+/// (nogueiraaaabb, GPL-3.0-or-later).
+fn slow_frames() -> bool {
+    static KEEP: OnceLock<bool> = OnceLock::new();
+    !*KEEP.get_or_init(|| std::env::var("LARP_REFLEX_SLOW").is_ok_and(|v| v.trim().eq_ignore_ascii_case("keep")))
+        && SLOW.load(Relaxed)
+}
+
+/// Whether frames averaging `ema` microseconds apart are slow, given whether they `were`.
+fn slow_after(were: bool, ema: u64) -> bool {
+    ema > if were { SLOW_LEAVE_US } else { SLOW_ENTER_US }
+}
+
+/// Counts a present toward [`PRESENT_EMA_US`] and turns [`SLOW`].
+fn note_present() {
+    static START: OnceLock<Instant> = OnceLock::new();
+    let now = START.get_or_init(Instant::now).elapsed().as_micros() as u64;
+    let last = LAST_PRESENT_US.swap(now, Relaxed);
+    if last == 0 {
+        return;
+    }
+    // A pause (loading, a menu held, the window away) says nothing of the frame rate.
+    let dt = now.saturating_sub(last).min(250_000);
+    let ema = match PRESENT_EMA_US.load(Relaxed) {
+        0 => dt,
+        e => e - e / 16 + dt / 16,
+    };
+    PRESENT_EMA_US.store(ema, Relaxed);
+    let were = SLOW.load(Relaxed);
+    let slow = slow_after(were, ema);
+    if slow != were {
+        SLOW.store(slow, Relaxed);
+        tracing::info!(
+            ms = format_args!("{:.1}", ema as f64 / 1e3),
+            "Reflex: {}",
+            if slow {
+                "frames slow (under about 36 a second): the low latency sleep is let go without DLSS frame generation"
+            } else {
+                "frames fast again (over about 45 a second): the low latency sleep is taken again"
+            }
+        );
+    }
 }
 
 fn wanted_now() -> u8 {
@@ -665,6 +730,7 @@ pub(crate) fn submit_begin() {
 /// The title presents: the frame its submission ends and its present
 /// begins with, for [`present_end`]; 0 without the mode.
 pub(crate) fn present_begin() -> u64 {
+    note_present();
     let Some(api) = api() else { return 0 };
     let plan = if ordered() {
         submitting().begin_present(&LAST)
@@ -714,6 +780,14 @@ pub(crate) fn line() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slow_frames_turn_with_hysteresis() {
+        assert!(!slow_after(false, 27_000));
+        assert!(slow_after(false, 29_000));
+        assert!(slow_after(true, 25_000));
+        assert!(!slow_after(true, 21_000));
+    }
 
     #[test]
     fn fallback_applies_latest_request_and_keeps_streamline_promotion() {
