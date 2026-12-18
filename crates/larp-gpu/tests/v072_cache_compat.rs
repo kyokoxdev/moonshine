@@ -302,7 +302,7 @@ fn shipped_replacements() {
     for (file, digest) in [
         (
             "002e93a6cc2aa355.compute.dxil",
-            "78d6c5ef60954b0eca24cdfcf7bb2907093ca17fa64628ae3da21766a2c2d110",
+            "e56822367c4760f938fa10965338a00dc289f3bd31d0870b2b42556846a240fb",
         ),
         (
             "07c93bfb77fecebb.compute.dxil",
