@@ -36,6 +36,8 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 use larp_game::hooks::SettingsManager;
 use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
 
+#[cfg(test)]
+pub(crate) use menu::first_binding_row;
 pub(crate) use menu::{BACK_PADS, BackPads, PAD_BACK, SCRIPT_BACK, input_with_pad_ids};
 pub use menu::{
     BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
@@ -288,6 +290,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             "0" => Some(0.0),
             "1" => Some(1.0),
             "2" if s.target == Target::TextureDetail => Some(2.0),
+            "1024" | "2048" | "4096" if s.target == Target::TextureDetail => t_texels(text.trim()),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
         Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr => {
@@ -310,6 +313,8 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         | Target::NeuralRendering
         | Target::NeuralRenderingScale
         | Target::RainFix
+        | Target::StickSensitivity(_)
+        | Target::StickCurve(_)
         | Target::PerfAlerts => None,
         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
@@ -335,6 +340,7 @@ fn note_frame_cap(fps: Option<f64>) {
 /// Gives the layer the value of one of its own options that takes effect
 /// while the title runs (`None`: its default); nothing for the others.
 fn ours(target: Target, value: Option<f64>) {
+    use crate::modules::gameinput::sticks;
     use larp_gpu::reflex::{self, Mode};
     match target {
         Target::Reflex => reflex::set(match value {
@@ -357,7 +363,18 @@ fn ours(target: Target, value: Option<f64>) {
         Target::NeuralRendering => larp_gpu::dlss::nr::ask(value.map(|v| v != 0.0)),
         Target::NeuralRenderingScale => larp_gpu::dlss::nr::ask_scale(value),
         Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
-        Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
+        // 0 to 2: levels below the title's choice; a texel count (the
+        // "max N px" choices): a size cap in place of the levels.
+        // Left at default: the automatic choice (3), a size cap that follows
+        // the card's memory.
+        Target::TextureDetail => {
+            let v = value.unwrap_or(3.0);
+            let auto = v == 3.0;
+            let (drop, max) = if v >= 256.0 { (0, v as u32) } else if auto { (0, 0) } else { (v as u32, 0) };
+            larp_gpu::cardmem::ask_texture_auto(auto);
+            larp_gpu::cardmem::ask_texture_drop(drop);
+            larp_gpu::cardmem::ask_texture_max(max);
+        }
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
         Target::FirstPersonFov => FIRST_PERSON_FOV.store(value.unwrap_or(0.0) as u8, Ordering::Relaxed),
         // Read once, at the first translation; the aim vignette by `apps/larp` through
@@ -380,6 +397,8 @@ fn ours(target: Target, value: Option<f64>) {
         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
         Target::RainFix => RAIN_FIX.store(value.map_or(0, |v| if v == 0.0 { 1 } else { 2 }), Ordering::Relaxed),
         Target::PanelScale => larp_gpu::overlay::ask_panel_scale((value.unwrap_or(1.0) * 100.0).round() as u32),
+        Target::StickSensitivity(stick) => sticks::set_sensitivity(stick, value.unwrap_or(1.0)),
+        Target::StickCurve(stick) => sticks::set_quadratic(stick, value == Some(1.0)),
         Target::PerfAlerts => {
             use larp_gpu::overlay::advisor;
             advisor::set_mode(advisor::Mode::from_setting(value));
@@ -388,6 +407,11 @@ fn ours(target: Target, value: Option<f64>) {
         Target::TreeFix | Target::Lod(_) => {}
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
+}
+
+/// A texture size cap given as its texel count (`LARP_TEXTURE_DETAIL=2048`).
+fn t_texels(text: &str) -> Option<f64> {
+    text.parse::<u32>().ok().map(f64::from)
 }
 
 /// How one of the layer's own options stands, where it can say: a line
@@ -422,6 +446,13 @@ fn ours_status(def: &Setting) -> String {
         Target::CrowdDensity => crate::population::crowd_status(),
         Target::TrafficDensity => crate::population::traffic_status(),
         Target::PerfAlerts => larp_gpu::overlay::advisor::status(),
+        Target::StickSensitivity(_) | Target::StickCurve(_) => {
+            if crate::mouselook::pad_screens_supported() {
+                String::new()
+            } else {
+                "Stick response inactive on this build. Your choices are saved.".into()
+            }
+        }
         Target::FirstPerson
         | Target::FirstPersonFov
         | Target::ScreenEffect(_)
@@ -1149,7 +1180,9 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::RainFix
             | Target::PerfAlerts
             | Target::TreeFix
-            | Target::Lod(_) => None,
+            | Target::Lod(_)
+            | Target::StickSensitivity(_)
+            | Target::StickCurve(_) => None,
         }
     }
 }
@@ -1195,7 +1228,9 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::RainFix
             | Target::PerfAlerts
             | Target::TreeFix
-            | Target::Lod(_) => {}
+            | Target::Lod(_)
+            | Target::StickSensitivity(_)
+            | Target::StickCurve(_) => {}
         }
     }
 }

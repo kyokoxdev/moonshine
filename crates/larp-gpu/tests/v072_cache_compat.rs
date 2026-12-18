@@ -103,7 +103,7 @@ fn translation_inputs() {
     pin(
         "translator",
         larp_shader::sources().iter().copied().chain([SHADER]),
-        "b0e64ba0d93a99ae4cfce672cb755b52d15fe3bd8da11b6469a77281bb142ebe",
+        "5106b71bc397a16c968c6a0e3369288e9eba9b8b6da057413b08baf717a720b5",
     );
     // Per-program rules are deliberately excluded from sources().
     let src = repo().join("crates/larp-shader/src/emit");
@@ -148,7 +148,7 @@ fn pipeline_keys() {
                 "fn folder()",
             ),
         ],
-        "094189f202fbbfdb46989bfc2d258dd5c6ed4f1ef308f6432bfe4c5120dbb3f1",
+        "159820eaf15639f4ea4dfe516ba2e0de7b13000b628c250ab2c9b10a16fb04be",
     );
     pin(
         "pipeline keys",
@@ -176,7 +176,7 @@ fn pipeline_keys() {
             section(HOST, "fn build(", "let make = |desc:"),
             section(HOST, "fn code_bytes", "\n#[cfg(test)]"),
         ],
-        "68b75bce999b544f2dfe3dfb29943e75c8d09028d23188851c3636aa39a2f227",
+        "a9836034190b21ff200f6798c805a2b53425395c73d76c7c6da5d28d348576d7",
     );
     // Include the conversion both to and from sampler words, as well as
     // the ordered table and the places appended to the serialized root.
@@ -225,7 +225,8 @@ fn replacement_inputs() {
             section(build, "fn compile(", "fn stage_replacements(").to_owned(),
             section(build, "fn replacements()", "compile_pending(jobs,").to_owned(),
         ]),
-        "0119ca7b37b5bef97ca6e5a28ca9c8d1adcfcb0b477896babc721bd6eec1c90d",
+        // Includes the local shadow sampling and filter changes pinned below.
+        "56d89f17595c6e1d782ffc838852e8065bff7f2ab14ff7752b2290c0044736f8",
     );
 }
 
@@ -280,14 +281,53 @@ fn shipped_replacements() {
         "missing {}: build larp first or set VODKA_SHADER_REPLACE_DIR to a staged shader-replace folder",
         dir.display()
     );
-    let expected: BTreeMap<_, _> = SHA256SUMS
+    let mut expected: BTreeMap<_, _> = SHA256SUMS
         .lines()
         .map(|line| {
             let (digest, name) = line.split_once("  ").unwrap();
             (name, digest)
         })
         .collect();
-    assert_eq!(expected.len(), 182);
+    // Keep the published list intact. The bounced light pass gives what has just
+    // come into view a start from close by; its interface and views are unchanged.
+    assert_eq!(
+        expected.insert(
+            "34fb51b8a0312e82.compute.dxil",
+            "bef9da240875951c1e91b075ac299eb0e887e619dc81f0d6273be049341d8b5a",
+        ),
+        Some("8b5727a4db0e9b16fe21ac8071394ebedeb535be5e9c587fd88509c0c946bfd8")
+    );
+    // Keep the release list intact. Pin the five local ray programs and the
+    // byte-atlas filter explicitly. Every other shipped file must still match.
+    for (file, digest) in [
+        (
+            "002e93a6cc2aa355.compute.dxil",
+            "e56822367c4760f938fa10965338a00dc289f3bd31d0870b2b42556846a240fb",
+        ),
+        (
+            "07c93bfb77fecebb.compute.dxil",
+            "062245db36430ec5c0ea121ac2ee783eba6bc443825ade960d6150b78f627850",
+        ),
+        (
+            "0e64f14fae060d04.compute.dxil",
+            "7b4f4708a0051d1018f3f907a7b8574fc35fe23566f7f819f48547f5bda802f6",
+        ),
+        (
+            "96ccb14ef981fd85.compute.dxil",
+            "6276297d00e788345427819c07214b5f61f7280fc13b8755f2703c47b2238072",
+        ),
+        (
+            "b1eb5db361c10621.compute.dxil",
+            "199b00dae8c035cf441b7e0298254583017ac10e9a09542a0793299a766b2197",
+        ),
+        (
+            "dbdbf36298727135.compute.dxil",
+            "ddc2a858c9e4f61c0c72d6d7cda88adf15b166469bc937fe584bb8a1e18e9c93",
+        ),
+    ] {
+        *expected.get_mut(file).unwrap() = digest;
+    }
+    assert_eq!(expected.len(), 183);
     let mut names = Vec::new();
     for path in files(&dir) {
         let name = path
@@ -416,6 +456,7 @@ b2af581eab02508304eabc62a4c6bec7fe66b8edcdeff373d18f0fc84768ebba  693d1d787d4a22
 3110bc3c3d0a6b2a78599f0fd0a476da24417e9f7ddd08ca7890d584210d67e1  693d1d787d4a22eb.compute.views
 d0305be8ead7c4813b31f897ba68a8594c5b0b6cc293130a592129c20d152b22  6d7fe7745ab9c6d8.compute.dxil
 0becc4dda929ecae4474756eab4eb6f1490df9c5512cf67afcd3956db236ac05  6d7fe7745ab9c6d8.compute.views
+d13c5620d3c2fcf21b903e8f0fff7253c2f7dfd8bf0160bf2c9c369579517bc7  6f225b641c5b0708.compute.dxil
 91efa433d6c6d4f8dfdc64f6d43cd6a56503f08f5541b543999d259eb94216af  7c1419b5888b6d38.compute.dxil
 c341207ffe65247deaa85313a78d1cf6e4488c2266a4f272d92c9baf75942cf5  7c649c422f6208e4.pixel.dxil
 61bd3a8fbd572d082781e20b4ed1093b86ae7437498a90fa2b0ea1354e81b639  7ec122fc9eedf367.compute.dxil

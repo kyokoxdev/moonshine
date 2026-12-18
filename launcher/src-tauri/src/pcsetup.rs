@@ -31,10 +31,10 @@ pub(crate) const SHADOW_OD: &str = "nvidia-od/191ecaed66eea3b1.compute.dxil";
 // One digest over the sorted release manifest (name, NUL, binary SHA-256),
 // including the guarded variant. Regenerate with bundled_shader_fingerprint
 // when shipping changed replacements. Launcher-only builds never read
-// Cargo's DXC outputs. This branch's pack: upstream v0.7.3's
-// (0fa6e8f7...) with the RT-off changes to b8f3f7979d6bbc50 and
-// eae3498e6553afa8.
-const SHADER_PACK_SHA256: &str = "802147e4928c888969b27ed54decc35c6642eaba6ead40f7e90bd1b4e9c9f95e";
+// Cargo's DXC outputs. This branch's pack: upstream v0.7.7's with the
+// RT-off changes to b8f3f7979d6bbc50 and eae3498e6553afa8, the bounced
+// light change (VODKA #3801) and the local shadow changes (VODKA #3863).
+const SHADER_PACK_SHA256: &str = "8d70200726785d756a1866a5552b7e0ebc43672f5f5a1a78c01e406e6c5d0573";
 
 fn shader_fingerprint(dir: &Path, names: &[&str]) -> Result<String> {
     shader_fingerprint_with(dir, names, |_| None)
@@ -411,6 +411,9 @@ pub(crate) struct Facts {
     /// Hardware (non-software) adapters.
     #[cfg(windows)]
     pub(crate) adapters: usize,
+    /// Live scheduling state of the card shown by PC Setup.
+    #[cfg(windows)]
+    pub(crate) hags: Hags,
     #[cfg(windows)]
     pub(crate) ram_gb: f64,
 }
@@ -684,6 +687,43 @@ mod tests {
     }
 
     #[test]
+    fn live_hags_state_wins_over_registry_intent() {
+        for mode in [None, Some(0), Some(1), Some(2), Some(3)] {
+            let on = hags_status(Hags::Enabled, mode);
+            assert_eq!((on.status, on.fix), (Status::Ok, None));
+            assert!(!on.admin && !on.reboot);
+            let unsupported = hags_status(Hags::Unsupported, mode);
+            assert_eq!((unsupported.status, unsupported.fix), (Status::Info, None));
+            assert!(!unsupported.admin && !unsupported.reboot);
+            assert!(unsupported.detail.contains("does not support"));
+
+            let off = hags_status(Hags::Disabled, mode);
+            assert_eq!(off.status, Status::Warn);
+            if mode == Some(2) {
+                assert!(off.detail.contains("restart Windows"));
+                assert!(off.fix.is_none() && !off.admin && !off.reboot);
+            } else {
+                assert_eq!(off.fix, Some("Turn on"));
+                assert!(off.admin && off.reboot);
+            }
+
+            let fallback = hags_status(Hags::Unavailable, mode);
+            assert!(
+                fallback
+                    .detail
+                    .to_ascii_lowercase()
+                    .ends_with("could not be checked.")
+            );
+            assert_eq!(fallback.fix, (mode == Some(1)).then_some("Turn on"));
+            match mode {
+                Some(2) => assert_eq!(fallback.status, Status::Ok),
+                Some(1) => assert_eq!(fallback.status, Status::Warn),
+                _ => assert_eq!(fallback.status, Status::Info),
+            }
+        }
+    }
+
+    #[test]
     fn radeon_does_not_offer_nvidia_fixes() {
         let facts = Facts {
             vendor: 0x1002,
@@ -701,9 +741,15 @@ mod tests {
     fn nvidia_versions_come_from_the_umd_version() {
         // 32.0.15.7216
         let umd = (32u64 << 48) | (15 << 16) | 7216;
-        assert_eq!(nvidia_version(umd), (572, 16));
+        assert_eq!(nvidia_version(umd), Some((572, 16)));
         // 32.0.16.2147 → 621.47
-        assert_eq!(nvidia_version((32u64 << 48) | (16 << 16) | 2147), (621, 47));
+        assert_eq!(
+            nvidia_version((32u64 << 48) | (16 << 16) | 2147),
+            Some((621, 47))
+        );
+        assert_eq!(nvidia_version(0), None);
+        assert_eq!(nvidia_version((15 << 16) | 7242), None);
+        assert_eq!(nvidia_version((32u64 << 48) | (15 << 16) | 10000), None);
     }
 
     #[test]
