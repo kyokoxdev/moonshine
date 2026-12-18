@@ -60,6 +60,7 @@ const RECORD: usize = 32;
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
 const RUNTIME_ONLY: &[&str] = &[
+    "LARP_FG_CAMERA_CUT",
     "LARP_GEOMETRY_CHUNK_KB",
     "LARP_TIGHT_COPIES",
     "LARP_TIGHT_COPIES_GUARD",

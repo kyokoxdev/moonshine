@@ -1200,6 +1200,49 @@ impl View {
         Some(View { to_world, from_world, to_clip, from_clip, near: near as f32, far: far as f32, fov: fov as f32, aspect: aspect as f32 })
     }
 
+    fn position(&self) -> [f64; 3] {
+        [self.to_world[3][0], self.to_world[3][1], self.to_world[3][2]]
+    }
+
+    fn step_from(&self, earlier: &View) -> [f64; 3] {
+        let (a, b) = (self.position(), earlier.position());
+        [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+    }
+
+    /// A cut from `earlier` to this camera that the title did not flag:
+    /// a shot change in a cutscene, or a teleport. Smooth turns and fast
+    /// but steady motion (a car chase) are not cuts: in a cutscene the
+    /// step is compared with `prev_step`, the one before it. After VODKA
+    /// #4167 by motixo.
+    fn is_camera_cut(&self, earlier: &View, prev_step: Option<[f64; 3]>, in_cutscene: bool) -> bool {
+        let dot3 = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let row3 = |v: &View, i: usize| [v.to_world[i][0], v.to_world[i][1], v.to_world[i][2]];
+        let fwd_dot = dot3(row3(self, 2), row3(earlier, 2));
+        let up_dot = dot3(row3(self, 1), row3(earlier, 1));
+        let delta = self.step_from(earlier);
+        let dist_sq = dot3(delta, delta);
+        // What gameplay cannot do in one frame: more than 12 m (about
+        // 1,300 km/h at 30 fps), or a turn or roll of more than 60 degrees.
+        if dist_sq > 12.0 * 12.0 || fwd_dot < 0.5 || up_dot < 0.5 {
+            return true;
+        }
+        if !in_cutscene {
+            return false;
+        }
+        // In a cutscene: a turn of more than about 32 degrees, a zoom of
+        // more than about 4.6 degrees, or a step 1.5 m off the one before.
+        if fwd_dot < 0.85 || (self.fov - earlier.fov).abs() > 0.08 {
+            return true;
+        }
+        match prev_step {
+            Some(prev) => {
+                let jump = [delta[0] - prev[0], delta[1] - prev[1], delta[2] - prev[2]];
+                dot3(jump, jump) > 1.5 * 1.5
+            }
+            None => dist_sq > 4.0 * 4.0,
+        }
+    }
+
     /// This camera's clip space to `other`'s.
     pub(crate) fn clip_to_clip_of(&self, other: &View) -> M4 {
         mul(&mul(&mul(&self.from_clip, &self.to_world), &other.from_world), &other.to_clip)
@@ -1221,6 +1264,51 @@ impl View {
     fn axes(&self) -> [[f32; 3]; 4] {
         let row = |i: usize, sign: f64| [0, 1, 2].map(|j| (self.to_world[i][j] * sign) as f32);
         [row(0, 1.0), row(1, 1.0), row(2, -1.0), row(3, 1.0)]
+    }
+}
+
+/// `LARP_FG_CAMERA_CUT=0`: frame generation starts anew only where the
+/// title says so, not also at the camera cuts it leaves unflagged.
+fn camera_cuts_reset() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = crate::enabled_by_default("LARP_FG_CAMERA_CUT");
+        if !on {
+            tracing::info!("frame generation: unflagged camera cuts are not reset (LARP_FG_CAMERA_CUT=0)");
+        }
+        on
+    })
+}
+
+/// Whether the frame is in a cutscene, where shot changes are looked for
+/// more closely. Nothing says so yet.
+fn in_cutscene() -> bool {
+    false
+}
+
+/// The camera a frame ago and the step it took from the one before, to
+/// tell a cut from steady motion.
+struct CameraHistory {
+    earlier: Option<View>,
+    prev_step: Option<[f64; 3]>,
+}
+
+impl CameraHistory {
+    const NONE: CameraHistory = CameraHistory { earlier: None, prev_step: None };
+
+    fn clear(&mut self) {
+        *self = Self::NONE;
+    }
+
+    /// Whether `view` is a cut from the camera before it.
+    fn is_cut(&self, view: &View) -> bool {
+        camera_cuts_reset()
+            && self.earlier.as_ref().is_some_and(|prev| view.is_camera_cut(prev, self.prev_step, in_cutscene()))
+    }
+
+    fn record(&mut self, view: View, reset: bool) {
+        self.prev_step = (!reset).then(|| self.earlier.as_ref().map(|prev| view.step_from(prev))).flatten();
+        self.earlier = Some(view);
     }
 }
 
@@ -1404,7 +1492,7 @@ struct Presenting {
     waiting: Option<Instant>,
     cadence: Cadence,
     /// The last frame's camera, if the frame before this one was generated to.
-    earlier: Option<View>,
+    earlier: CameraHistory,
     /// The next evaluation starts anew: the frame before it was not given
     /// to the feature.
     anew: bool,
@@ -1441,7 +1529,7 @@ impl Presenting {
             retiring: Vec::new(),
             waiting: None,
             cadence: Cadence::default(),
-            earlier: None,
+            earlier: CameraHistory::NONE,
             anew: true,
             failures: 0,
             kept_failures: 0,
@@ -1639,7 +1727,7 @@ impl Presenting {
     }
 
     fn cut(&mut self) {
-        self.earlier = None;
+        self.earlier.clear();
         self.anew = true;
     }
 
@@ -2153,7 +2241,7 @@ pub(crate) fn present(
         give_up(generator, format_args!("no textures for the generated frames"));
         return aside(p, failed);
     };
-    let reset = p.anew || inputs.reset || p.earlier.is_none();
+    let reset = p.anew || inputs.reset || p.earlier.earlier.is_none() || p.earlier.is_cut(&view);
     let mut feature = p.feature.clone().filter(|f| f.made_for == wanted);
     let mut made = None;
     // Why the generation failed, if it did.
@@ -2270,7 +2358,7 @@ pub(crate) fn present(
     }
     p.failures = 0;
     p.anew = false;
-    p.earlier = Some(view);
+    p.earlier.record(view, reset);
     RESETS.fetch_add(u64::from(reset), Relaxed);
     GENERATED[generator.index()].fetch_add(u64::from(each), Relaxed);
     debug_assert_eq!(each, 1);
@@ -2305,7 +2393,7 @@ pub(crate) fn present(
 /// DLSS-G; our lists (and the HUD-less picture) for the tags, which are not
 /// shown by us and start no pacer.
 static SL_EACH: AtomicU32 = AtomicU32::new(0);
-static SL_EARLIER: Mutex<Option<View>> = Mutex::new(None);
+static SL_EARLIER: Mutex<CameraHistory> = Mutex::new(CameraHistory::NONE);
 static SL_SIDE: Mutex<Option<Presenting>> = Mutex::new(None);
 
 // The presentation thread keeps the last eight valid Streamline counts, one
@@ -2361,7 +2449,7 @@ fn streamline_off() {
     GENERATED_EACH.store(0, Relaxed);
     RUNNING.store(0, Relaxed);
     invalidate_inputs(true);
-    *held(&SL_EARLIER) = None;
+    held(&SL_EARLIER).clear();
     tracing::info!("DLSS frame generation: off; the title's frames are presented as they are");
 }
 
@@ -2451,10 +2539,10 @@ fn streamline_frame(
         p.reap();
     }
     static SL_WAS_ON: AtomicBool = AtomicBool::new(false);
-    let off = |earlier: &mut Option<View>, counter: &AtomicU64, reason: &'static str| {
+    let off = |earlier: &mut CameraHistory, counter: &AtomicU64, reason: &'static str| {
         counter.fetch_add(1, Relaxed);
         SL_PRESENTS.store(0, Relaxed);
-        *earlier = None;
+        earlier.clear();
         if SL_WAS_ON.swap(false, Relaxed) {
             SL_OFF_LEFT.store(SL_OFF_HOLD, Relaxed);
             tracing::info!(reason, "DLSS frame generation: paused for frame");
@@ -2487,14 +2575,15 @@ fn streamline_frame(
         WAS_FOCUSED.store(false, Relaxed);
     }
     if focus_regained {
-        *earlier = None;
+        earlier.clear();
     }
     let [right, up, forward, position] = view.axes();
     let scale = |v: f32| if v == 0.0 { 1.0 } else { v };
     let mut constants = crate::streamline::Constants::default();
     constants.view_to_clip = single(&view.to_clip);
     constants.clip_to_view = single(&view.from_clip);
-    let reset = view.set_history(&mut constants, earlier.as_ref(), inputs.reset);
+    let cut = earlier.is_cut(&view);
+    let reset = view.set_history(&mut constants, earlier.earlier.as_ref(), inputs.reset || cut);
     constants.jitter = inputs.jitter;
     // Streamline wants the vectors normalised (a screen's width is 1): the
     // upscaler's scale (to pixels of the vectors' texture) over that size,
@@ -2711,7 +2800,7 @@ fn streamline_frame(
         // without generation; DLSS-G is already off.
         SL_OFF_LEFT.fetch_sub(1, Relaxed);
         SL_PRESENTS.store(0, Relaxed);
-        *earlier = None;
+        earlier.clear();
         return false;
     } else {
         let Some(active) = crate::streamline::dlssg(true, count) else {
@@ -2725,7 +2814,7 @@ fn streamline_frame(
         GENERATED_EACH.store(active_count, Relaxed);
     }
     let continuous = continuous && focused && !changed && active_count == count;
-    *earlier = Some(view);
+    earlier.record(view, reset);
     RESETS.fetch_add(u64::from(reset), Relaxed);
     GENERATED[Generator::Dlss.index()].fetch_add(u64::from(active_count), Relaxed);
     // How DLSS-G stands (as of the last present), each frame: a change of
@@ -2824,7 +2913,7 @@ fn streamline_frame(
             STUCK.store(0, Relaxed);
             TRIES.store(0, Relaxed);
             *held(&LAST_RETRY) = Some(Instant::now());
-            *earlier = None;
+            earlier.clear();
             match rearm(active_count, POST_REARM_GRACE) {
                 Some(rearmed) => tracing::info!(
                     generated_each = rearmed,
@@ -2870,7 +2959,7 @@ pub(crate) fn before_resize() {
         if let Some(p) = dlss.as_mut() { p.resize_ready(done[1]); }
     }
     *held(&SL_WARPED) = None;
-    *held(&SL_EARLIER) = None;
+    held(&SL_EARLIER).clear();
     crate::framewarp::clear_field_refused();
     if crate::streamline::active() && SL_EACH.load(Relaxed) != 0 {
         crate::streamline::resizing();
@@ -2968,6 +3057,37 @@ pub(crate) fn report(frames: f64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn camera_cuts_are_told_from_smooth_motion() {
+        // After VODKA #4167 by motixo.
+        let view_at = |x: f32, yaw: f32, fov_degrees: f32| {
+            let (s, c) = yaw.sin_cos();
+            let camera = super::Camera {
+                matrix: [[c, 0.0, s, 0.0], [0.0, 1.0, 0.0, 0.0], [-s, 0.0, c, 0.0], [x, 0.0, 0.0, 1.0]],
+                near: 0.1,
+                far: 1000.0,
+                fov_degrees,
+                aspect: 16.0 / 9.0,
+            };
+            super::View::named(&camera, [0.1, 1000.0], fov_degrees.to_radians(), true).unwrap()
+        };
+        // Driving: no cut.
+        let v0 = view_at(0.0, 0.0, 60.0);
+        assert!(!view_at(0.8, 0.08, 60.0).is_camera_cut(&v0, None, false));
+        // A teleport, or a turn of more than 60 degrees: a cut, in a cutscene or not.
+        assert!(view_at(20.0, 0.0, 60.0).is_camera_cut(&v0, None, false));
+        assert!(view_at(0.0, 1.2, 60.0).is_camera_cut(&v0, None, false));
+        // A steady 2 m a frame in a cutscene (a car chase): no cut.
+        let (c0, c1, c2) = (view_at(0.0, 0.0, 50.0), view_at(2.0, 0.0, 50.0), view_at(4.0, 0.0, 50.0));
+        assert!(!c2.is_camera_cut(&c1, Some(c1.step_from(&c0)), true));
+        // A reverse shot, a zoom and a jump from standing still: cuts in a cutscene only.
+        let shot = view_at(2.0, 0.8, 50.0);
+        assert!(shot.is_camera_cut(&c1, Some(c1.step_from(&c0)), true));
+        assert!(!shot.is_camera_cut(&c1, Some(c1.step_from(&c0)), false));
+        assert!(view_at(4.0, 0.0, 35.0).is_camera_cut(&c2, Some(c2.step_from(&c1)), true));
+        assert!(view_at(3.0, 0.0, 50.0).is_camera_cut(&c0, Some([0.0; 3]), true));
+    }
+
     #[test]
     fn frame_generation_asked_for_counts_before_it_runs() {
         // Not found yet: the count asked.
