@@ -4666,22 +4666,20 @@ fn fast_trace_flags(top: bool, flags: u32) -> u32 {
     }
 }
 
-/// `LARP_RT_MINIMIZE_MEMORY` (on unless `0` or `off`): every structure is sized and built
-/// with D3D12's `MINIMIZE_MEMORY` flag, which asks the driver for smaller structures and
-/// smaller scratch at some cost in build and trace time. On a 4 GB card the structures,
-/// their scratch and frame generation's targets share what is left after the textures.
+/// `LARP_RT_MINIMIZE_MEMORY=1` (off by default): every structure is sized and built with
+/// D3D12's `MINIMIZE_MEMORY` flag, which asks the driver for smaller structures and smaller
+/// scratch at some cost in build and trace time. On an RTX 2050 (4 GB, driver of 2026-12)
+/// the ray-tracing pool was 128-146 MB without it and 148-151 MB with it, frame times alike,
+/// so it stays opt-in until a driver shows a saving.
 /// The prebuild and the build both go through [`host_inputs`], so the title is told the
 /// same, smaller sizes it then builds into. Nothing changes with ray tracing off, where no
 /// structure is built.
 fn minimize_memory() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::enabled_by_default("LARP_RT_MINIMIZE_MEMORY");
-        if !off() {
-            tracing::info!(
-                on,
-                "host ray tracing: structures built for least memory (LARP_RT_MINIMIZE_MEMORY=0 turns it off)"
-            );
+        let on = std::env::var("LARP_RT_MINIMIZE_MEMORY").is_ok_and(|v| matches!(v.trim(), "1" | "on"));
+        if on && !off() {
+            tracing::info!("host ray tracing: structures built for least memory (LARP_RT_MINIMIZE_MEMORY=1)");
         }
         on
     })
