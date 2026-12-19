@@ -4597,10 +4597,10 @@ mod tests {
     }
 
     #[test]
-    fn pending_pipeline_keeps_a_compact_result_even_on_failure() {
+    fn pending_pipeline_keeps_no_result_on_failure() {
+        // Upstream 0.8.1 keeps the result inline (published for draws through
+        // `drawn`), so moonshine's pointer-sized boxed result is gone.
         let p = Arc::new(Pending::new(Vec::new(), None));
-        let pointer_slot = size_of::<OnceLock<Option<&HostPipeline>>>();
-        assert_eq!(std::mem::size_of_val(&p.made), pointer_slot);
         assert!(p.made.get().is_none());
         assert!(peek(&p).is_none());
         p.queue_state.store(MAKING, Ordering::Relaxed);
@@ -5530,9 +5530,10 @@ mod tests {
         let checks = PreloadChecks::new();
         let floor = PRELOAD_DRAWN_FLOOR_BYTES;
         assert!(checks.allows(TIER_NO_DEPTH_OTHER, PRELOAD_UNSEEN_FLOOR_BYTES, || None));
-        assert!(!checks.allows(TIER_DRAWN, floor, || Some((8 * GIB, 1646 << 20))));
+        // Drawn pipelines go by commit, with a physical guard (moonshine #46).
+        assert!(!checks.allows(TIER_DRAWN, floor, || Some((8 * GIB, DRAWN_PHYSICAL_GUARD_BYTES - 1))));
         checks.resample_drawn();
-        assert!(!checks.allows(TIER_DRAWN, floor, || Some((8 * GIB, floor))));
+        assert!(!checks.allows(TIER_DRAWN, floor, || Some((floor, 8 * GIB))));
         checks.resample_drawn();
         assert!(!checks.allows(TIER_DRAWN, floor, || Some((floor - 1, 8 * GIB))));
         checks.resample_drawn();
@@ -5673,7 +5674,9 @@ mod tests {
         let checks = PreloadChecks::new();
         let floor = PRELOAD_DRAWN_FLOOR_BYTES;
         let resume = floor + PRELOAD_RECOVERY_MARGIN;
-        for headroom in [Some((8 * GIB, GIB)), None, Some((resume - 1, 8 * GIB)), Some((8 * GIB, resume - 1))] {
+        // Drawn pipelines go by commit, with a physical guard (moonshine #46).
+        let short = DRAWN_PHYSICAL_GUARD_BYTES - 1;
+        for headroom in [Some((8 * GIB, short)), None, Some((resume - 1, 8 * GIB)), Some((8 * GIB, short))] {
             assert!(!checks.allows(TIER_DRAWN, floor, || headroom));
             for _ in 1..32 {
                 assert!(!checks.allows(TIER_DRAWN, floor, || panic!("early resample")));

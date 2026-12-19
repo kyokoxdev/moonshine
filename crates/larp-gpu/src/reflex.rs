@@ -1696,8 +1696,9 @@ mod tests {
             let frame = COUNTER.fetch_add(1, Relaxed) + 1;
             let mut m = |a, b| mark(a, b);
             assert!(f.tick_begun(activation, frame, &mut m));
-            f.tick_ended(&mut m);
+            // The heaps flip while the tick runs.
             f.built();
+            f.tick_ended(&mut m);
             frame
         };
         let never = || -> u64 { unreachable!() };

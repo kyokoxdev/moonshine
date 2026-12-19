@@ -1491,8 +1491,10 @@ mod tests {
             let mut p = Pressure::default();
             assert_eq!(run(&mut p, sample(card.budget + 1), RAISE_FRAMES * MOST_PRESSURE), [1, 2, 3, 4]);
             assert_eq!(adaptive_drop(p.level, 3), 2);
-            assert!(run(&mut p, sample(card.target() + 1), 600).is_empty());
-            for (level, near_drop) in [(3, 1), (2, 0), (1, 0), (0, 0)] {
+            // moonshine (#2503): past the target with a full pool, the levels
+            // the card alone raised unwind to its floor instead of holding.
+            assert_eq!(run(&mut p, sample(card.target() + 1), 600), [3, CARD_OVER_MOST]);
+            for (level, near_drop) in [(1, 0), (0, 0)] {
                 assert!(run(&mut p, sample(used), 149).is_empty());
                 assert_eq!(p.step(sample(used)), Some(level));
                 assert_eq!(adaptive_drop(p.level, 3), near_drop);
