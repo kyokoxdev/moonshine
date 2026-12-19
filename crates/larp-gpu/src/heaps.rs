@@ -92,8 +92,13 @@ pub(crate) fn geometry_tight() -> bool {
     }
 }
 
+/// Heaps on a card short of memory are never under upstream's 8 MiB, so
+/// moonshine's 256 KiB chunks (`crate::pieces` `CHUNK_FINE`) share heaps of
+/// that size rather than of 1 MiB.
+const GEOMETRY_TIGHT_HEAP_LEAST: u64 = 8 << 20;
+
 fn geometry_heap_size(chunk: u64, tight: bool) -> u64 {
-    chunk * if tight { 4 } else { 8 }
+    if tight { (chunk * 4).max(GEOMETRY_TIGHT_HEAP_LEAST) } else { chunk * 8 }
 }
 
 /// Where a buffer's memory is and how it is reached.
@@ -1201,7 +1206,8 @@ mod tests {
 
         assert_eq!(geometry_heap_size(CHUNK_TIGHT, true), 8 << 20);
         assert_eq!(geometry_heap_size(CHUNK_NORMAL, false), 32 << 20);
-        for chunk in [1 << 20, CHUNK_TIGHT, CHUNK_NORMAL] {
+        assert_eq!(geometry_heap_size(crate::pieces::CHUNK_FINE, true), 8 << 20);
+        for chunk in [crate::pieces::CHUNK_FINE, 1 << 20, CHUNK_TIGHT, CHUNK_NORMAL] {
             let kind = fixed_kind_with(Kind::Card, Geometry, chunk, || chunk);
             assert_eq!(kind, Kind::CardGeometryTiles);
             assert!(CARD_KINDS.contains(&kind));
@@ -1210,7 +1216,7 @@ mod tests {
                 // Neither the general card override nor adapter sizing should
                 // replace the latched geometry budget and chunk size.
                 let size = selected_heap_size_with(kind, || unreachable!(), Some(HEAP), || (chunk, tight));
-                assert_eq!(size, count * chunk);
+                assert_eq!(size, if tight { (count * chunk).max(8 << 20) } else { count * chunk });
                 assert!(size <= MOST && size.is_multiple_of(STEP));
             }
             assert_eq!(fixed_kind_with(Kind::Upload, Geometry, chunk, || chunk), Kind::Upload);

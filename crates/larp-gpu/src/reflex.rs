@@ -1251,14 +1251,50 @@ struct Frames {
     presenting: Option<u64>,
     present_marked: Option<u64>,
     present_done: Option<u64>,
+    /// moonshine (`LARP_REFLEX_ORDER`, VODKA #3905 by xicvz): the counter a
+    /// frame without a tick takes its number from, kept above every number
+    /// submitted or presented so presents never go back; `None` numbers as
+    /// upstream does, where a present into or out of the loading screen, or
+    /// of a record shown again, can come out of order.
+    order: Option<&'static AtomicU64>,
+    last_submitted: u64,
+    last_presented: u64,
+    /// Numbers reserved past the ticks still on their way, for frames of
+    /// none, so later ticks keep their own numbers.
+    runway_next: u64,
+    runway_end: u64,
 }
 
 impl Frames {
+    /// A number for a frame no tick gave: upstream's next number, or in
+    /// order above every number submitted and presented, from a short run
+    /// reserved past the ticks still on their way.
+    fn fresh(&mut self, number: impl FnOnce() -> u64) -> u64 {
+        let Some(counter) = self.order else { return number() };
+        let floor = self.last_submitted.max(self.last_presented);
+        if self.runway_next <= floor {
+            self.runway_next = floor + 1;
+        }
+        if self.runway_next <= self.runway_end {
+            let frame = self.runway_next;
+            self.runway_next += 1;
+            return frame;
+        }
+        // This frame, those posted, one built and one ticking now.
+        let pending = self.posted.len() as u64 + u64::from(self.built != 0) + 1;
+        let reserve = 1 + pending;
+        let start = counter.fetch_add(reserve, Relaxed) + 1;
+        let start = start.max(floor + 1);
+        self.runway_next = start + 1;
+        self.runway_end = start + reserve - 1;
+        start
+    }
+
     /// The mode turned on or off: a new activation, with nothing in it.
     fn change(&mut self, active: bool) {
         if self.active != active {
             let activation = self.activation.wrapping_add(1);
-            *self = Frames { active, activation, stamp: self.stamp, ..Frames::default() };
+            *self = Frames { active, activation, stamp: self.stamp, order: self.order, ..Frames::default() };
         }
     }
 
@@ -1337,7 +1373,14 @@ impl Frames {
         if !self.active {
             return;
         }
-        let frame = if built != 0 { (built, true) } else { (number(), false) };
+        // In order, a frame of none takes its number when it is submitted.
+        let frame = if built != 0 {
+            (built, true)
+        } else if self.order.is_some() {
+            (0, false)
+        } else {
+            (number(), false)
+        };
         self.posted.push_back(frame);
         while self.posted.len() > POSTED {
             self.posted.pop_front();
@@ -1350,7 +1393,24 @@ impl Frames {
         if !self.active {
             return;
         }
-        let frame = self.posted.pop_front().unwrap_or_else(|| (number(), false));
+        let frame = if self.order.is_none() {
+            self.posted.pop_front().unwrap_or_else(|| (number(), false))
+        } else {
+            // A submission that never came to its present ends here.
+            if let Some(open) = self.current.take() {
+                mark(open.0, Kind::SubmitEnd);
+            }
+            let floor = self.last_submitted.max(self.last_presented);
+            let frame = match self.posted.pop_front() {
+                Some((frame, true)) if frame > floor => {
+                    self.runway_next = self.runway_next.max(frame + 1);
+                    (frame, true)
+                }
+                _ => (self.fresh(number), false),
+            };
+            self.last_submitted = frame.0;
+            frame
+        };
         self.paced = None;
         self.submit_thread = Some(std::thread::current().id());
         self.current = Some(frame);
@@ -1377,8 +1437,9 @@ impl Frames {
             mark(current.0, Kind::SubmitEnd);
             current
         } else {
-            (number(), false)
+            (self.fresh(number), false)
         };
+        self.last_presented = self.last_presented.max(frame);
         if ticked { &OF_A_TICK } else { &OF_THEIR_OWN }.fetch_add(1, Relaxed);
         self.presenting = Some(frame);
         self.present_marked = None;
@@ -1423,7 +1484,23 @@ const POSTED: usize = 4;
 
 fn frames() -> std::sync::MutexGuard<'static, Frames> {
     static FRAMES: OnceLock<Mutex<Frames>> = OnceLock::new();
-    FRAMES.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner)
+    FRAMES
+        .get_or_init(|| Mutex::new(Frames { order: ordered().then_some(&LAST), ..Frames::default() }))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether frames are numbered in order across ticked and unticked presents
+/// ([`Frames::fresh`]). `LARP_REFLEX_ORDER=0` numbers them as upstream does.
+fn ordered() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = crate::enabled_by_default("LARP_REFLEX_ORDER");
+        if !on {
+            tracing::info!("LARP_REFLEX_ORDER=0: Reflex frames are numbered as upstream does");
+        }
+        on
+    })
 }
 
 /// Since the last line: sleeps, their microseconds and the longest; presents
@@ -1607,6 +1684,49 @@ pub(crate) fn line() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_in_order_stay_monotonic_through_a_present_of_none_and_ticks_recover() {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let mut f = Frames { order: Some(&COUNTER), ..Frames::default() };
+        f.change(true);
+        let activation = f.activation;
+        let mut mark = |_: u64, _: Kind| {};
+        let tick = |f: &mut Frames, mark: &mut dyn FnMut(u64, Kind)| {
+            let frame = COUNTER.fetch_add(1, Relaxed) + 1;
+            let mut m = |a, b| mark(a, b);
+            assert!(f.tick_begun(activation, frame, &mut m));
+            f.tick_ended(&mut m);
+            f.built();
+            frame
+        };
+        let never = || -> u64 { unreachable!() };
+        // Tick 1 posted, tick 2 built, tick 3 running.
+        let _t1 = tick(&mut f, &mut mark);
+        f.posted(0, never);
+        let _t2 = tick(&mut f, &mut mark);
+        let _t3 = COUNTER.fetch_add(1, Relaxed) + 1;
+        // A record shown again presents with no origin event.
+        let mut history = vec![f.present_prepare(never, &mut mark)];
+        f.present_finish(history[0], &mut mark);
+        for _ in 0..3 {
+            if f.built != 0 {
+                f.posted(0, never);
+            }
+            f.submit_begun(never, &mut mark);
+            let frame = f.present_prepare(never, &mut mark);
+            f.present_finish(frame, &mut mark);
+            history.push(frame);
+        }
+        // A tick begun after it presents with its own number.
+        let t4 = tick(&mut f, &mut mark);
+        f.posted(0, never);
+        f.submit_begun(never, &mut mark);
+        let p4 = f.present_prepare(never, &mut mark);
+        assert_eq!(p4, t4);
+        history.push(p4);
+        assert!(history.windows(2).all(|w| w[0] < w[1]), "presents went back: {history:?}");
+    }
 
     #[test]
     fn parse_limit_accepts_named_modes_and_bounded_microseconds() {
