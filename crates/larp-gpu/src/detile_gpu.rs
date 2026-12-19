@@ -724,6 +724,18 @@ mod tests {
     }
 
     #[test]
+    fn scratch_best_fit_breaks_equal_tails_in_pool_order() {
+        let pool = Mutex::new(ScratchPool::new());
+        let a = output_buffer_in(&pool, 9 << 20, 1, 2, Some).unwrap();
+        let b = output_buffer_in(&pool, 9 << 20, 1, 2, Some).unwrap();
+        let small = output_buffer_in(&pool, 1, 1, 2, Some).unwrap();
+        assert!(Arc::ptr_eq(&small.2, &a.2));
+        assert_eq!(small.1, 9 << 20);
+        let large = output_buffer_in(&pool, 7 << 20, 1, 2, Some).unwrap();
+        assert!(Arc::ptr_eq(&large.2, &b.2));
+    }
+
+    #[test]
     fn scratch_best_fit_falls_through_to_idle_growth_then_old_frame() {
         let pool = Mutex::new(ScratchPool::new());
         let old = output_buffer_in(&pool, 512, 1, 3, Some).unwrap();

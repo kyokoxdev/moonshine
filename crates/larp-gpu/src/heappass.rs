@@ -61,7 +61,7 @@ impl Job {
                 // again and takes what is made (a held slot is held then
                 // too).
                 if let Some(handle) = heap.handle(index) {
-                    let _ = host.mirror_for_heap_pass(index, handle);
+                    let _ = host.mirror_for_heap_pass_entry(index, handle);
                 }
             }
             if self.done.fetch_add(end - start, Ordering::AcqRel) + (end - start)

@@ -630,12 +630,11 @@ pub(crate) fn cycle_view() {
     let next = View::ALL[(view() as usize + 1) % View::ALL.len()];
     VIEW.store(next as u8, AtomicOrdering::Relaxed);
     tracing::info!(view = next.name(), "stand-in: F4 switched the lighting to {}", next.about());
-    let text = format!("F4 lighting: {} - {}", next.name(), next.about());
-    let columns = text.len() as u16 + 2;
-    use crate::overlay::{Band, Panel, Row, Span, Tone};
-    crate::overlay::show_at_top(Panel {
-        columns,
-        rows: vec![Row { band: Band::Plain, spans: vec![Span { column: 1, text, tone: Tone::Text }] }],
+    crate::overlay::show_progress(larp_overlay::Notice::Progress {
+        headline: format!("F4 lighting: {}", next.name()),
+        detail: Some(next.about().to_string()),
+        done: None,
+        warning: None,
     });
     static SHOWN: AtomicU64 = AtomicU64::new(0);
     let n = SHOWN.fetch_add(1, AtomicOrdering::Relaxed) + 1;
