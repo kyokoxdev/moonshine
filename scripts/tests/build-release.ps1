@@ -415,10 +415,10 @@ public class ManifestFixture {
     $assets = @(& $mirror @mirrorArgs)
     if (Compare-Object @('vodka-win64.zip', $linuxName, 'SHA256SUMS.txt') $assets) { throw "Unexpected combined assets: $assets" }
     $entries = @(python -B -c "import sys, tarfile; print(*tarfile.open(sys.argv[1]).getnames(), sep='\n')" $linuxArchive)
-    if ($LASTEXITCODE -or 'vodka/vodka-launcher' -notin $entries -or
+    if ($LASTEXITCODE -or 'vodka/moonshine' -notin $entries -or
         'vodka/licenses/Archivo-OFL.txt' -notin $entries -or
         'vodka/licenses/NIS-LICENSE.txt' -notin $entries -or
-        @($entries -like '*launcher*').Count -ne 1 -or @($entries -like '*.py').Count -ne 0 -or
+        @($entries -like '*moonshine*').Count -ne 1 -or @($entries -like '*.py').Count -ne 0 -or
         (Compare-Object @($expected | ForEach-Object { "vodka/$_" }) @($entries -like 'vodka/shader-replace/*.*'))) {
         throw "Incorrect Linux archive: $entries"
     }

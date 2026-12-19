@@ -130,7 +130,14 @@ const UNITS: u32 = ((LARGE - TAIL) / UNIT) as u32;
 const OWN: u64 = LARGE / 2;
 /// Sparse geometry chunks, in bytes. Both divide LARGE into whole tiles.
 pub(crate) const CHUNK_NORMAL: u64 = 4 << 20;
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const CHUNK_TIGHT: u64 = 2 << 20;
+/// The chunk on a card short of memory (moonshine): in Vice City as a
+/// Series S, 598 MB of pieces lay on 736 MB of 4 MiB chunks and on 637 MB of
+/// these. Neighbours are mapped together (`crate::sparse`), so the mappings
+/// are more ranges, not more operations each. `LARP_GEOMETRY_CHUNK_KB=2048`
+/// gives upstream's [`CHUNK_TIGHT`].
+pub(crate) const CHUNK_FINE: u64 = 256 << 10;
 /// Shorter than the 500 ms sparse idle window under pressure.
 const RECENT_EMPTY_MS: u64 = 450;
 /// Upload memory is cut from buffers of this size; a request over
@@ -151,8 +158,14 @@ fn parse_chunk_override(raw: &str) -> Option<u64> {
     }
 }
 
+/// `LARP_GEOMETRY_CHUNK_KB`: a power of two from 64 to 4096.
+fn chunk_asked_kb(raw: &str) -> Option<u64> {
+    let kb: u64 = raw.trim().parse().ok()?;
+    (kb.is_power_of_two() && (64..=CHUNK_NORMAL >> 10).contains(&kb)).then_some(kb << 10)
+}
+
 fn chunk_size_for(tight: bool, override_bytes: Option<u64>) -> u64 {
-    override_bytes.unwrap_or(if tight { CHUNK_TIGHT } else { CHUNK_NORMAL })
+    override_bytes.unwrap_or(if tight { CHUNK_FINE } else { CHUNK_NORMAL })
 }
 
 /// Latch the chunk size and heap policy together. A size override does not
@@ -162,20 +175,27 @@ pub(crate) fn geometry_sizing() -> (u64, bool) {
     if let Some(&sizing) = SIZING.get() {
         return sizing;
     }
-    let override_bytes = std::env::var("LARP_GEOMETRY_CHUNK_MB").ok().and_then(|raw| {
+    let kb = std::env::var("LARP_GEOMETRY_CHUNK_KB").ok().and_then(|raw| {
+        let parsed = chunk_asked_kb(&raw);
+        if parsed.is_none() {
+            tracing::warn!("LARP_GEOMETRY_CHUNK_KB expects a power of two from 64 to 4096, ignored");
+        }
+        parsed
+    });
+    let override_bytes = kb.or_else(|| std::env::var("LARP_GEOMETRY_CHUNK_MB").ok().and_then(|raw| {
         let parsed = parse_chunk_override(&raw);
         if parsed.is_none() {
             tracing::warn!("LARP_GEOMETRY_CHUNK_MB expects 1, 2 or 4, using automatic sizing");
         }
         parsed
-    });
+    }));
     if crate::host::host().is_none() {
         return (chunk_size_for(false, override_bytes), false);
     }
     *SIZING.get_or_init(|| {
         let tight = crate::heaps::geometry_tight();
         let size = chunk_size_for(tight, override_bytes);
-        tracing::info!(chunk_mb = size >> 20, tight, overridden = override_bytes.is_some(), "pieces: geometry sparse chunk size");
+        tracing::info!(chunk_kb = size >> 10, tight, overridden = override_bytes.is_some(), "pieces: geometry sparse chunk size");
         (size, tight)
     })
 }
@@ -1466,8 +1486,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chunk_size_for_selects_2mib_on_tight_and_honors_valid_overrides() {
-        for (tight, default) in [(true, 2 << 20), (false, 4 << 20)] {
+    fn chunk_size_for_selects_256kib_on_tight_and_honors_valid_overrides() {
+        for (tight, default) in [(true, 256 << 10), (false, 4 << 20)] {
             assert_eq!(chunk_size_for(tight, None), default);
             for (raw, mib) in [("1", 1), ("2", 2), ("4", 4), (" 2 ", 2)] {
                 let chunk = chunk_size_for(tight, parse_chunk_override(raw));
@@ -1482,6 +1502,22 @@ mod tests {
                 assert_eq!(parse_chunk_override(invalid), None);
                 assert_eq!(chunk_size_for(tight, parse_chunk_override(invalid)), default);
             }
+        }
+    }
+
+    #[test]
+    fn a_chunk_size_asked_in_kb_is_whole_tiles_and_fits_a_buffer() {
+        assert_eq!(chunk_asked_kb("1024"), Some(1 << 20));
+        assert_eq!(chunk_asked_kb(" 256 "), Some(256 << 10));
+        assert_eq!(chunk_asked_kb("64"), Some(64 << 10));
+        assert!(["32", "100", "8192", "x", ""].iter().all(|s| chunk_asked_kb(s).is_none()));
+        for chunk in [64 << 10, CHUNK_FINE] {
+            assert!(chunk % (64 << 10) == 0 && LARGE % chunk == 0);
+            let space = Space::new(chunk);
+            // The tail's chunks take nothing; the rest take a whole chunk.
+            let last = space.chunk_used.len() - 1;
+            assert_eq!(space.chunk_cap(last), 0);
+            assert_eq!(space.chunk_cap(0), (chunk / UNIT) as u32);
         }
     }
 
@@ -2279,7 +2315,7 @@ pub(crate) fn report(frames: f64) {
     });
     tracing::debug!(
         "  pieces, the large buffers as reserved buffers with memory where pieces lie (tiled resources tier {}; from \
-         tier 2): {} alive ({:.0} MB reserved, {:.1} MB with memory in {} chunks of {} MiB mapped); per frame: chunks mapped \
+         tier 2): {} alive ({:.0} MB reserved, {:.1} MB with memory in {} chunks of {} KiB mapped); per frame: chunks mapped \
          {:.2}, unmapped {:.2}, the copy queue told to wait for mappings {:.2}; since the start: pieces refused for \
          want of a chunk's memory {} (expected 0), large buffers made whole instead {}; the live pieces lie on {:.0} \
          MB in steps of 64 KiB, {:.0} of 256 KiB, {:.0} of 1 MiB, {:.0} of 2 MiB, {:.0} of 4 MiB (own buffers with them)",
@@ -2288,7 +2324,7 @@ pub(crate) fn report(frames: f64) {
         mib(n.reserved),
         mib(n.held),
         n.mapped,
-        chunk_size() >> 20,
+        chunk_size() >> 10,
         n.maps as f64 / frames,
         n.unmaps as f64 / frames,
         per(COPY_WAITS),

@@ -671,17 +671,20 @@ extern "C" HRESULT larp_d3d12ma_relocate(Heaps* heaps, ID3D12Device* device, ID3
 // The pools' heaps: their count and bytes (a pass over them, for a line said now and then). What
 // `larp_d3d12ma_bytes` counts beyond these bytes is in heaps of one texture.
 // Also return [block bytes, allocated bytes] for each pool in this same pass.
+// The pairs cover the five placement pools in pool_for order; the volumes pool (the last) counts
+// in the totals only.
 extern "C" void larp_d3d12ma_blocks(Heaps* heaps, UINT64* count, UINT64* bytes, UINT64 pools[5][2]) {
-    static_assert(sizeof(heaps->pools) / sizeof(heaps->pools[0]) == 5);
+    static_assert(POOLS == 6, "five placement pools, then volumes");
     *count = 0;
     *bytes = 0;
-    for (D3D12MA::Pool* pool : heaps->pools) {
+    for (int i = 0; i < POOLS; ++i) {
         D3D12MA::Statistics s = {};
-        pool->GetStatistics(&s);
+        heaps->pools[i]->GetStatistics(&s);
         *count += s.BlockCount;
         *bytes += s.BlockBytes;
-        (*pools)[0] = s.BlockBytes;
-        (*pools)[1] = s.AllocationBytes;
-        ++pools;
+        if (i < 5) {
+            pools[i][0] = s.BlockBytes;
+            pools[i][1] = s.AllocationBytes;
+        }
     }
 }

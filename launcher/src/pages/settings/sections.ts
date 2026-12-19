@@ -12,11 +12,12 @@ export const groups: Partial<Record<SettingsTab, Group[]>> = {
   graphics: [
     ['Preset', ['preset', 'console']],
     ['Image quality', ['upscaler', 'upscaler_mode', 'upscaler_sharpener', 'upscaler_sharpening', 'ray_reconstruction']],
-    ['Frame generation', ['frame_generation', 'frame_generator', 'useMfgUnlocker']],
+    ['Frame generation', ['frame_generation', 'frame_generator', 'useMfgUnlocker', 'evenPace']],
     ['Input delay', ['reflex', 'frame_warp']],
-    ['Detail', ['texture_detail', 'draw_scale', 'crowd_density', 'traffic_density']],
+    ['Detail', ['texture_detail', 'draw_scale', 'tree_fix', 'crowd_density', 'traffic_density', 'dynLod', 'maxAniso']],
+    ['Ray Tracing', ['rt', 'rtOffSkip']],
     ['Effects', ['motion_blur', 'depth_of_field', 'vignette', 'aim_vignette', 'dark_edges', 'heat_haze']],
-    ['Experimental', ['neural_rendering', 'neural_rendering_scale']],
+    ['Experimental', ['neural_rendering', 'neural_rendering_scale', 'vrs']],
   ],
   display: [
     ['Screen', ['display_mode', 'resolution', 'ultrawide', 'vsync', 'frame_rate']],
@@ -31,8 +32,8 @@ export const groups: Partial<Record<SettingsTab, Group[]>> = {
   game: [
     ['General', ['gameLanguage', 'skipIntro']],
     ['Camera', ['first_person', 'first_person_fov']],
-    ['Fixes', ['weatherFix', 'rainFix', 'rain_fix']],
-    ['Owned content', ['ultimateEdition', 'viceCityPack']],
+    ['Fixes', ['weatherFix', 'rainFix', 'rain_fix', 'nvidiaFlickerFix']],
+    ['Owned content', ['ultimateEdition', 'bonusPack']],
   ],
   launcher: [
     ['Appearance', ['language', 'uiScale', 'theme', 'palette']],
@@ -42,7 +43,7 @@ export const groups: Partial<Record<SettingsTab, Group[]>> = {
   advanced: [
     ['Rendering', ['dlssPreset', 'dlssInt8', 'frame_warp_reach', 'scaling_mode', 'taa', 'motion_blur_scale', 'motion_blur_limit']],
     ['Performance', ['asyncCompute', 'subrenderWorkers', 'prepareMode', 'lazyPipelines', 'gpuCrashDiagnostics']],
-    ['Memory', ['cardBudget', 'streamBudget', 'keptMipsMb', 'mipBias', 'dstorageCacheGb']],
+    ['Memory', ['cardBudget', 'cardOverMost', 'streamBudget', 'keptMipsMb', 'mipBias', 'dstorageCacheGb']],
     ['Presentation', ['allowTearing', 'sync_interval']],
     ['Overrides', ['experimental', 'mfgUnlocker', 'shaderReplace', 'driverProfile']],
   ],

@@ -4269,7 +4269,13 @@ fn release(start: u64, len: u64, why: usize) -> u64 {
     // The staged views' entries of every view written of the range end,
     // whether or not the registry has an entry there.
     crate::descriptor::stage::left(start, end);
-    crate::resource::release_placed_in(start, end);
+    // The pager's unmap evicts placed textures itself, of its physical
+    // chunks only (`crate::resource::PlacedEvicted`, `LARP_PLACED_UNMAP_EVICT`):
+    // a page that stays in the PC's memory keeps them. Other releases end
+    // the range's placed textures here (moonshine).
+    if why != UNMAPS {
+        crate::resource::release_placed_in(start, end);
+    }
     with_registry(|r| {
         let gone: Vec<u64> = r.entries.range(start..end).map(|(a, _)| *a).collect();
         for a in &gone {

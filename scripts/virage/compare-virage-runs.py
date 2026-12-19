@@ -335,7 +335,7 @@ def delta(base, candidate, policy):
 
 
 def artifact(root, path, role):
-    return proof.reference(root, path.resolve().relative_to(root).as_posix(), role)
+    return proof.reference(root, path.resolve().relative_to(Path(root).resolve()).as_posix(), role)
 
 
 def compare(a_path, b_path, review_path=None, root=None):

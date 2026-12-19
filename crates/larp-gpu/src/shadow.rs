@@ -2296,10 +2296,28 @@ pub(crate) fn let_go_idle() {
 }
 
 fn card_window_limit(figures: Option<crate::cardmem::Figures>) -> u64 {
-    if crate::cardmem::pressure_figures(figures).is_some_and(|f| f.used.saturating_add(f.reserve()) >= f.target()) {
-        2_000
-    } else {
-        u64::MAX
+    card_window_limit_with(figures, over_budget_tier())
+}
+
+/// Windows on the card or mapped wait 2 s at the target, and 1 s once past
+/// the hard budget (`LARP_IDLE_OVER_BUDGET=0` keeps 2 s there too): a 4 GB
+/// card that spills into the PC's memory gets its idle copies back sooner.
+fn over_budget_tier() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = crate::enabled_by_default("LARP_IDLE_OVER_BUDGET");
+        if !on {
+            tracing::info!("LARP_IDLE_OVER_BUDGET=0: idle windows wait 2 s past the hard budget too");
+        }
+        on
+    })
+}
+
+fn card_window_limit_with(figures: Option<crate::cardmem::Figures>, over_budget: bool) -> u64 {
+    match crate::cardmem::pressure_figures(figures) {
+        Some(f) if over_budget && f.used > f.budget => 1_000,
+        Some(f) if f.used.saturating_add(f.reserve()) >= f.target() => 2_000,
+        _ => u64::MAX,
     }
 }
 
@@ -6848,7 +6866,12 @@ mod idle_sweep_tests {
         f.used = f.target() - f.reserve() - 1;
         assert_eq!(idle.min(card_window_limit(Some(f))), idle);
         f.used += 1;
-        assert_eq!(idle.min(card_window_limit(Some(f))), 2_000);
+        assert_eq!(idle.min(card_window_limit_with(Some(f), true)), 2_000);
+        f.used = f.budget;
+        assert_eq!(idle.min(card_window_limit_with(Some(f), true)), 2_000);
+        f.used += 1;
+        assert_eq!(idle.min(card_window_limit_with(Some(f), true)), 1_000);
+        assert_eq!(idle.min(card_window_limit_with(Some(f), false)), 2_000);
     }
 
     #[test]

@@ -213,6 +213,9 @@ options! {
         "draw_scale" => row("Draw distance",
             "How far away objects and grass keep their detail. Below 100%, the game also hides more small objects.")
             .slider(),
+        "tree_fix" => row("Tree fix",
+            "Draws trees, bushes and foliage as full models further out, so they stop fading in close. Higher costs \
+             FPS. Game build 1.0.2.1."),
         "crowd_density" => row("Pedestrian density", "Fewer pedestrians take load off the CPU in busy areas.").slider(),
         "traffic_density" => row("Traffic density",
             "Fewer moving and parked vehicles take load off the CPU in busy areas.").slider(),
@@ -400,6 +403,18 @@ options! {
     }
     WORLD("World, vehicles and people") {
         "particle_quality" => row("Particles", "Quality of particles such as smoke, sparks and dust."),
+        "tree_model_distance" => row("Tree model distance",
+            "How far tree, palm and bush models stay full models. Costs FPS. Game build 1.0.2.1.").slider(),
+        "tree_imposter_distance" => row("Tree stand-in distance",
+            "How far out trees switch to their flat stand-ins and far models.").slider(),
+        "tree_imposter_fade" => row("Tree stand-in crossfade",
+            "How long trees take to fade into their stand-ins.").slider(),
+        "vehicle_detail_distance" => row("Vehicle detail distance",
+            "How far vehicles keep their full-detail model.").slider(),
+        "ped_detail_distance" => row("Pedestrian detail distance",
+            "How far people keep their full-detail model.").slider(),
+        "distant_light_range" => row("Distant light range",
+            "How far distant lights such as street lamps and windows are drawn.").slider(),
         "tree_quality" => row("Trees", "Quality of the trees in the scene."),
         "vehicle_hd_count" => row("High-detail vehicles",
             "How many vehicles can appear in high detail at once.").slider(),
@@ -452,6 +467,9 @@ pub(super) fn choice(key: &str, text: &'static str) -> Cow<'static, str> {
         ("upscaler", "off") => "TAAU",
         ("upscaler_sharpening", "1") => "1.0",
         ("texture_detail", "1 level down") => "Half",
+        ("texture_detail", "max 4096 px") => "Max 4096 px",
+        ("texture_detail", "max 2048 px") => "Max 2048 px",
+        ("texture_detail", "max 1024 px") => "Max 1024 px",
         ("texture_detail", "2 levels down") => "Quarter",
         ("decoration_resolution_shift" | "lens_flares_screen_res_div_exponent", shift) => match shift {
             "0" => "Full",
@@ -504,6 +522,13 @@ pub(super) fn kind(def: &Setting) -> Kind {
 
 pub(super) fn order(def: &Setting) -> Vec<usize> {
     let mut indices: Vec<_> = (0..def.choices.len()).collect();
+    // moonshine: Auto first, then from the fewest texture pixels to the most.
+    if def.key == "texture_detail" {
+        const RANK: [&str; 7] =
+            ["auto", "2 levels down", "1 level down", "max 1024 px", "max 2048 px", "max 4096 px", "full"];
+        indices.sort_by_key(|&i| RANK.iter().position(|&t| t == def.choices[i].text).unwrap_or(RANK.len()));
+        return indices;
+    }
     indices.sort_unstable_by(|&a, &b| def.choices[a].value.total_cmp(&def.choices[b].value));
     if entry(def.key).is_some_and(|e| e.descending) {
         indices.reverse();
@@ -587,7 +612,9 @@ mod tests {
             let def = definitions().find(|s| s.key == key).unwrap();
             order(def).into_iter().map(|i| choice(key, def.choices[i].text)).collect::<Vec<_>>()
         };
-        assert_eq!(steps("texture_detail"), ["Quarter", "Half", "Full"]);
+        assert_eq!(steps("texture_detail"), [
+            "Auto", "Quarter", "Half", "Max 1024 px", "Max 2048 px", "Max 4096 px", "Full",
+        ]);
         assert_eq!(steps("upscaler_mode"), [
             "Ultra performance", "Performance", "Balanced", "Quality", "Ultra quality", "Native",
         ]);

@@ -237,7 +237,7 @@ export const settingCopy: Record<string, SettingCopy> = {
     tag: 'Beta',
   },
   ultimateEdition: { label: 'Ultimate Edition', description: 'Turn on if you own it.' },
-  viceCityPack: { label: 'Vice City Pack', description: 'Turn on if you own it.' },
+  bonusPack: { label: 'Bonus Pack', description: 'Turn on if you own it.' },
   language: { label: 'Language' },
   uiScale: { label: 'Interface size' },
   theme: { label: 'Theme' },
