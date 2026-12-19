@@ -3480,7 +3480,7 @@ fn worker_count() -> (WorkerPlan, Option<usize>) {
         ram_gib = ?ram_gib, avail_phys_mb = ?avail_phys.map(|b| b >> 20),
         "host pipeline workers: started"
     );
-    (plan, warm_ceiling(logical, asked, cap, recover))
+    (plan, warm_ceiling(logical, asked, cap, recover).filter(|_| warm_start_on()))
 }
 
 /// Free memory budgeted for each warm-start worker. It mostly creates
@@ -3493,6 +3493,19 @@ const WARM_BYTES_PER_WORKER: u64 = 1 << 29;
 /// workers leave. A warm start has next to none. After a driver update every
 /// blob is refused, so the first jobs of the pool already pass this.
 const WARM_UNCACHED_LIMIT: u64 = 8;
+
+/// `LARP_WARM_START_WORKERS=0` (moonshine): a warm start keeps the pool
+/// its planned size.
+fn warm_start_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = crate::enabled_by_default("LARP_WARM_START_WORKERS");
+        if !on {
+            tracing::info!("LARP_WARM_START_WORKERS=0: a warm start keeps the usual pipeline worker count");
+        }
+        on
+    })
+}
 
 /// The most workers a warm start may run: one per logical processor, at
 /// most 24. `None` keeps the pool as planned: the count was asked for, the
